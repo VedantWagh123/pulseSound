@@ -615,7 +615,7 @@ class PulseFloatingOverlayService : Service() {
                     showStatus("YouTube link auto-detected!", Color.parseColor("#38BDF8"))
                 }
             }
-        } catch (_) {}
+        } catch (e: Exception) {}
     }
 
     private fun handleTriggerStream() {
