@@ -33,6 +33,7 @@ import {
   getDownloadSettings,
   saveDownloadSettings,
 } from '../services/DownloadManager';
+import { updateOverlayTrack, initOverlayBridge } from '../services/OverlayManager';
 
 const PlayerContext = createContext();
 
@@ -388,7 +389,7 @@ export const PlayerProvider = ({ children }) => {
             setNotifications(validNotifs);
           }
         }
-      } catch (_) {}
+      } catch (_) { }
 
       try {
         const rawLikes = await AsyncStorage.getItem('@pulse_sound_liked_song_ids');
@@ -399,10 +400,10 @@ export const PlayerProvider = ({ children }) => {
               (id) => String(id) !== '0' && String(id) !== '1' && String(id) !== '2'
             );
             setLikedSongIds(cleanLikes);
-            AsyncStorage.setItem('@pulse_sound_liked_song_ids', JSON.stringify(cleanLikes)).catch(() => {});
+            AsyncStorage.setItem('@pulse_sound_liked_song_ids', JSON.stringify(cleanLikes)).catch(() => { });
           }
         }
-      } catch (_) {}
+      } catch (_) { }
 
       try {
         const rawMeta = await AsyncStorage.getItem('@pulse_sound_liked_songs_metadata');
@@ -412,7 +413,7 @@ export const PlayerProvider = ({ children }) => {
             setLikedSongsMetadata(parsed);
           }
         }
-      } catch (_) {}
+      } catch (_) { }
 
       try {
         const rawSongs = await AsyncStorage.getItem('@pulse_sound_synced_songs_cache');
@@ -422,16 +423,16 @@ export const PlayerProvider = ({ children }) => {
             const cleanCachedSongs = parsed.filter((s) => !isMockOrLegacySong(s));
             setSongs(cleanCachedSongs);
             if (cleanCachedSongs.length > 0) {
-              AsyncStorage.setItem('@pulse_sound_synced_songs_cache', JSON.stringify(cleanCachedSongs)).catch(() => {});
+              AsyncStorage.setItem('@pulse_sound_synced_songs_cache', JSON.stringify(cleanCachedSongs)).catch(() => { });
             } else {
-              AsyncStorage.removeItem('@pulse_sound_synced_songs_cache').catch(() => {});
+              AsyncStorage.removeItem('@pulse_sound_synced_songs_cache').catch(() => { });
             }
           } else {
             setSongs([]);
-            AsyncStorage.removeItem('@pulse_sound_synced_songs_cache').catch(() => {});
+            AsyncStorage.removeItem('@pulse_sound_synced_songs_cache').catch(() => { });
           }
         }
-      } catch (_) {}
+      } catch (_) { }
 
       // Restore cached catalogue in AsyncStorage immediately for instant 0ms startup
       try {
@@ -442,7 +443,7 @@ export const PlayerProvider = ({ children }) => {
             if (Array.isArray(parsedCat.songs)) {
               const cleanCatSongs = parsedCat.songs.filter((s) => !isMockOrLegacySong(s));
               parsedCat.songs = cleanCatSongs;
-              AsyncStorage.setItem('@pulse_sound_cached_catalogue', JSON.stringify(parsedCat)).catch(() => {});
+              AsyncStorage.setItem('@pulse_sound_cached_catalogue', JSON.stringify(parsedCat)).catch(() => { });
             }
             if (Array.isArray(parsedCat.playlists) && parsedCat.playlists.length > 0) {
               const cleanCachedPlaylists = parsedCat.playlists.map((pl) => {
@@ -456,11 +457,11 @@ export const PlayerProvider = ({ children }) => {
               setPublicPlaylists(cleanCachedPlaylists);
               publicPlaylistsRef.current = cleanCachedPlaylists;
               parsedCat.playlists = cleanCachedPlaylists;
-              AsyncStorage.setItem('@pulse_sound_cached_catalogue', JSON.stringify(parsedCat)).catch(() => {});
+              AsyncStorage.setItem('@pulse_sound_cached_catalogue', JSON.stringify(parsedCat)).catch(() => { });
             }
           }
         }
-      } catch (_) {}
+      } catch (_) { }
 
       // Restore last played track so MiniPlayer preview is immediately ready on home screen
       try {
@@ -470,10 +471,10 @@ export const PlayerProvider = ({ children }) => {
           if (parsedTrack && !isMockOrLegacySong(parsedTrack)) {
             setCurrentTrack((curr) => curr || parsedTrack);
           } else {
-            AsyncStorage.removeItem('@pulse_sound_last_played_track').catch(() => {});
+            AsyncStorage.removeItem('@pulse_sound_last_played_track').catch(() => { });
           }
         }
-      } catch (_) {}
+      } catch (_) { }
 
       // Permanently remove legacy mock track keys from storage
       try {
@@ -481,7 +482,7 @@ export const PlayerProvider = ({ children }) => {
           '@pulse_sound_predefined_songs',
           '@pulse_sound_mock_tracks',
         ]);
-      } catch (_) {}
+      } catch (_) { }
 
       try {
         const rawEffects = await AsyncStorage.getItem('@pulse_sound_audio_effects_v2');
@@ -495,7 +496,7 @@ export const PlayerProvider = ({ children }) => {
             applyAudioEffects(merged);
           }
         }
-      } catch (_) {}
+      } catch (_) { }
     };
     loadPersistedState();
   }, []);
@@ -518,11 +519,11 @@ export const PlayerProvider = ({ children }) => {
     const toastObj = typeof data === 'string'
       ? { title: 'PULSE SOUND', message: data, type }
       : {
-          ...data,
-          title: data.title || 'PULSE SOUND',
-          message: data.message || data.title || '',
-          type: data.type || type,
-        };
+        ...data,
+        title: data.title || 'PULSE SOUND',
+        message: data.message || data.title || '',
+        type: data.type || type,
+      };
 
     setInAppToast(toastObj);
     toastTimerRef.current = setTimeout(() => {
@@ -582,7 +583,7 @@ export const PlayerProvider = ({ children }) => {
         (n) => n && typeof n === 'object' && ((n.title && n.title.trim()) || (n.message && n.message.trim()) || (n.songName && n.songName.trim()))
       );
       const updated = [newNotif, ...validPrev.slice(0, 39)];
-      AsyncStorage.setItem('@pulse_sound_inapp_notifications', JSON.stringify(updated)).catch(() => {});
+      AsyncStorage.setItem('@pulse_sound_inapp_notifications', JSON.stringify(updated)).catch(() => { });
       return updated;
     });
 
@@ -593,20 +594,20 @@ export const PlayerProvider = ({ children }) => {
   const markAllNotificationsRead = () => {
     setNotifications((prev) => {
       const updated = prev.map((n) => ({ ...n, read: true }));
-      AsyncStorage.setItem('@pulse_sound_inapp_notifications', JSON.stringify(updated)).catch(() => {});
+      AsyncStorage.setItem('@pulse_sound_inapp_notifications', JSON.stringify(updated)).catch(() => { });
       return updated;
     });
   };
 
   const clearAllNotifications = () => {
     setNotifications([]);
-    AsyncStorage.removeItem('@pulse_sound_inapp_notifications').catch(() => {});
+    AsyncStorage.removeItem('@pulse_sound_inapp_notifications').catch(() => { });
   };
 
   const removeNotification = (id) => {
     setNotifications((prev) => {
       const updated = prev.filter((n) => n.id !== id);
-      AsyncStorage.setItem('@pulse_sound_inapp_notifications', JSON.stringify(updated)).catch(() => {});
+      AsyncStorage.setItem('@pulse_sound_inapp_notifications', JSON.stringify(updated)).catch(() => { });
       return updated;
     });
   };
@@ -669,7 +670,7 @@ export const PlayerProvider = ({ children }) => {
         ? prev.filter((id) => String(id) !== sId && Number(id) !== Number(sId))
         : [...prev, sId];
 
-      AsyncStorage.setItem('@pulse_sound_liked_song_ids', JSON.stringify(next)).catch(() => {});
+      AsyncStorage.setItem('@pulse_sound_liked_song_ids', JSON.stringify(next)).catch(() => { });
 
       const active = currentTrackRef.current;
       const candidate = songObj ||
@@ -680,7 +681,7 @@ export const PlayerProvider = ({ children }) => {
       if (!isCurrentlyLiked && candidate) {
         setLikedSongsMetadata((prevMeta) => {
           const updated = { ...prevMeta, [sId]: candidate };
-          AsyncStorage.setItem('@pulse_sound_liked_songs_metadata', JSON.stringify(updated)).catch(() => {});
+          AsyncStorage.setItem('@pulse_sound_liked_songs_metadata', JSON.stringify(updated)).catch(() => { });
           return updated;
         });
 
@@ -700,7 +701,7 @@ export const PlayerProvider = ({ children }) => {
         setLikedSongsMetadata((prevMeta) => {
           const updated = { ...prevMeta };
           delete updated[sId];
-          AsyncStorage.setItem('@pulse_sound_liked_songs_metadata', JSON.stringify(updated)).catch(() => {});
+          AsyncStorage.setItem('@pulse_sound_liked_songs_metadata', JSON.stringify(updated)).catch(() => { });
           return updated;
         });
 
@@ -873,7 +874,7 @@ export const PlayerProvider = ({ children }) => {
           if (currentSongIds !== lastSyncedSongIdsRef.current || hasStaleMockInState) {
             lastSyncedSongIdsRef.current = currentSongIds;
             setSongs(cleanBackendSongs);
-            AsyncStorage.setItem('@pulse_sound_synced_songs_cache', JSON.stringify(cleanBackendSongs)).catch(() => {});
+            AsyncStorage.setItem('@pulse_sound_synced_songs_cache', JSON.stringify(cleanBackendSongs)).catch(() => { });
           }
 
           // Check if currentTrack exists in standalone songs or in any public playlist
@@ -1053,7 +1054,7 @@ export const PlayerProvider = ({ children }) => {
         setCacheStats(cStats);
         const cIds = await refreshCachedSongIds();
         setCachedSongIds(cIds);
-      } catch (_) {}
+      } catch (_) { }
     });
 
     return () => {
@@ -1193,13 +1194,13 @@ export const PlayerProvider = ({ children }) => {
       const ctx = webAudioCtxRef.current;
       if (ctx.state === 'suspended') {
         const unlock = () => {
-          if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+          if (ctx.state === 'suspended') ctx.resume().catch(() => { });
           window.removeEventListener('click', unlock);
           window.removeEventListener('touchstart', unlock);
         };
         window.addEventListener('click', unlock);
         window.addEventListener('touchstart', unlock);
-        ctx.resume().catch(() => {});
+        ctx.resume().catch(() => { });
       }
 
       // Check for HTMLAudioElement on web
@@ -1345,7 +1346,7 @@ export const PlayerProvider = ({ children }) => {
           // Cross-origin fallback or already attached
         }
       }
-    } catch (_) {}
+    } catch (_) { }
   };
 
   // Cancel any active mashup crossfade cleanly and dispose secondary resources
@@ -1364,7 +1365,7 @@ export const PlayerProvider = ({ children }) => {
         if (typeof secondaryPlayerRef.current.remove === 'function') {
           secondaryPlayerRef.current.remove();
         }
-      } catch (_) {}
+      } catch (_) { }
       secondaryPlayerRef.current = null;
     }
     crossfadeStateRef.current = {
@@ -1401,7 +1402,7 @@ export const PlayerProvider = ({ children }) => {
         if (typeof outgoing.remove === 'function') {
           outgoing.remove();
         }
-      } catch (_) {}
+      } catch (_) { }
     }
 
     // Promote incoming player to primary
@@ -1412,7 +1413,7 @@ export const PlayerProvider = ({ children }) => {
       const masterVol = normalizeVolumeRef.current ? 0.88 : 1.0;
       try {
         incoming.volume = masterVol;
-      } catch (_) {}
+      } catch (_) { }
 
     }
 
@@ -1469,7 +1470,7 @@ export const PlayerProvider = ({ children }) => {
       }
 
       // Proactively ensure background streaming cache for next track
-      cacheStreamingSong(nextTrack).catch(() => {});
+      cacheStreamingSong(nextTrack).catch(() => { });
 
       // 2. Initialize secondary player for incoming track
       let incomingPlayer = null;
@@ -1524,13 +1525,13 @@ export const PlayerProvider = ({ children }) => {
         if (nativePlayerRef.current) {
           try {
             nativePlayerRef.current.volume = Math.max(0.001, Math.min(1.0, outGain * masterVol));
-          } catch (_) {}
+          } catch (_) { }
         }
 
         if (secondaryPlayerRef.current) {
           try {
             secondaryPlayerRef.current.volume = Math.max(0.001, Math.min(1.0, inGain * masterVol));
-          } catch (_) {}
+          } catch (_) { }
         }
 
         if (p >= 1.0) {
@@ -1566,7 +1567,7 @@ export const PlayerProvider = ({ children }) => {
         if (player) {
           player.volume = nextVol;
         }
-      } catch (_) {}
+      } catch (_) { }
 
       if (stepCount >= steps) {
         if (fadeIntervalRef.current) {
@@ -1683,7 +1684,7 @@ export const PlayerProvider = ({ children }) => {
       if (typeof player.setPlaybackRate === 'function') {
         player.setPlaybackRate(rate);
       }
-    } catch (_) {}
+    } catch (_) { }
   };
 
   // Stop 8D Orbital rotation cleanly and restore flat rate & reference volume
@@ -1698,7 +1699,7 @@ export const PlayerProvider = ({ children }) => {
         safeSetPlaybackRate(nativePlayerRef.current, 1.0);
         const baseHeadroom = normalizeVolumeRef.current ? 0.68 : 0.75;
         nativePlayerRef.current.volume = baseHeadroom;
-      } catch (_) {}
+      } catch (_) { }
     }
     // Instantly restore web stereo panner to center or static balance
     if (webPannerRef.current && webAudioCtxRef.current) {
@@ -1712,7 +1713,7 @@ export const PlayerProvider = ({ children }) => {
         if (webMudCutRef.current) {
           webMudCutRef.current.gain.setTargetAtTime(0, now, 0.04);
         }
-      } catch (_) {}
+      } catch (_) { }
     }
   };
 
@@ -1764,7 +1765,7 @@ export const PlayerProvider = ({ children }) => {
             const shadowDip = frontBack < 0 ? frontBack * 3.5 : 0;
             webMudCutRef.current.gain.setTargetAtTime(shadowDip, now, 0.025);
           }
-        } catch (_) {}
+        } catch (_) { }
       }
 
       // 2. Native Android / iOS Psychoacoustic 8D Engine (Ear-to-Ear Amplitude Modulation + Doppler Pitch Velocity)
@@ -1794,7 +1795,7 @@ export const PlayerProvider = ({ children }) => {
           // This creates the visceral, authentic feeling of physical motion around the listener's head!
           const dopplerShift = 1.0 + (frontBack * 0.018);
           safeSetPlaybackRate(nativePlayerRef.current, Math.max(0.97, Math.min(1.03, dopplerShift)));
-        } catch (_) {}
+        } catch (_) { }
       }
     }, intervalMs);
   };
@@ -2136,13 +2137,13 @@ export const PlayerProvider = ({ children }) => {
       isMounted = false;
       cancelCrossfade();
       if (statusSubRef.current) {
-        try { statusSubRef.current.remove(); } catch (_) {}
+        try { statusSubRef.current.remove(); } catch (_) { }
       }
       if (nativePlayerRef.current) {
-        try { nativePlayerRef.current.pause(); } catch (_) {}
+        try { nativePlayerRef.current.pause(); } catch (_) { }
       }
       if (secondaryPlayerRef.current) {
-        try { secondaryPlayerRef.current.pause(); } catch (_) {}
+        try { secondaryPlayerRef.current.pause(); } catch (_) { }
       }
     };
   }, []);
@@ -2156,7 +2157,7 @@ export const PlayerProvider = ({ children }) => {
         if (localUri) {
           return { uri: localUri };
         }
-      } catch (_) {}
+      } catch (_) { }
     }
 
     if (!file && !track?.youtubeVideoId) return null;
@@ -2222,17 +2223,17 @@ export const PlayerProvider = ({ children }) => {
   const setupPlayerListeners = (player) => {
     if (!player || typeof player.addListener !== 'function') return;
     if (statusSubRef.current) {
-      try { statusSubRef.current.remove(); } catch (_) {}
+      try { statusSubRef.current.remove(); } catch (_) { }
       statusSubRef.current = null;
     }
     if (sampleSubRef.current) {
-      try { sampleSubRef.current.remove(); } catch (_) {}
+      try { sampleSubRef.current.remove(); } catch (_) { }
       sampleSubRef.current = null;
     }
 
     // Enable native audio sampling only if FullPlayer is actively open
     if (typeof player.setAudioSamplingEnabled === 'function') {
-      try { player.setAudioSamplingEnabled(Boolean(isFullPlayerOpenRef.current)); } catch (_) {}
+      try { player.setAudioSamplingEnabled(Boolean(isFullPlayerOpenRef.current)); } catch (_) { }
     }
 
     try {
@@ -2297,7 +2298,7 @@ export const PlayerProvider = ({ children }) => {
           }
         }
       });
-    } catch (_) {}
+    } catch (_) { }
 
     try {
       statusSubRef.current = player.addListener('playbackStatusUpdate', (status) => {
@@ -2346,8 +2347,8 @@ export const PlayerProvider = ({ children }) => {
               listenedSongsRef.current.add(activeId);
               // Strict Auto-Cache: Only if user likes this song!
               const isLiked = likedSongIdsRef.current.includes(activeId) ||
-                              likedSongIdsRef.current.includes(active.id) ||
-                              likedSongIdsRef.current.includes(Number(activeId));
+                likedSongIdsRef.current.includes(active.id) ||
+                likedSongIdsRef.current.includes(Number(activeId));
               if (isLiked) {
                 triggerStrictAutoCache(active);
               }
@@ -2361,7 +2362,7 @@ export const PlayerProvider = ({ children }) => {
           }
           if (isRepeatRef.current) {
             seekTo(0);
-            try { player.play(); } catch (_) {}
+            try { player.play(); } catch (_) { }
           } else {
             nextTrack();
           }
@@ -2407,7 +2408,7 @@ export const PlayerProvider = ({ children }) => {
     if (player && typeof player.setAudioSamplingEnabled === 'function') {
       try {
         player.setAudioSamplingEnabled(Boolean(isFullPlayerOpen && isPlaying));
-      } catch (_) {}
+      } catch (_) { }
     }
   }, [isFullPlayerOpen, isPlaying]);
 
@@ -2437,12 +2438,12 @@ export const PlayerProvider = ({ children }) => {
 
       if (needNewPlayer) {
         if (player) {
-          try { player.pause(); } catch (_) {}
+          try { player.pause(); } catch (_) { }
           try {
             if (statusSubRef.current) { statusSubRef.current.remove(); statusSubRef.current = null; }
             if (sampleSubRef.current) { sampleSubRef.current.remove(); sampleSubRef.current = null; }
             if (typeof player.remove === 'function') player.remove();
-          } catch (_) {}
+          } catch (_) { }
         }
         if (typeof createAudioPlayer === 'function') {
           // Progressive streaming: downloadFirst: false allows immediate playback
@@ -2464,19 +2465,19 @@ export const PlayerProvider = ({ children }) => {
       if (typeof seekMillis === 'number' && seekMillis > 0) {
         try {
           await player.seekTo(seekMillis / 1000);
-        } catch (_) {}
+        } catch (_) { }
       }
 
       const { startAtLowVolume = false, fadeInMs = null } = crossfadeOptions;
 
       // Ensure immediate full playback volume (targetVol = 1.0) for user-initiated plays
       if (startAtLowVolume) {
-        try { player.volume = 0.05; } catch (_) {}
+        try { player.volume = 0.05; } catch (_) { }
         try { player.play(); } catch (playErr) { console.log('Play err:', playErr?.message); }
         const fadeMs = fadeInMs || 2000;
         fadeVolume(player, 0.05, targetVol, fadeMs);
       } else {
-        try { player.volume = targetVol; } catch (_) {}
+        try { player.volume = targetVol; } catch (_) { }
         try { player.play(); } catch (playErr) { console.log('Play err:', playErr?.message); }
       }
 
@@ -2740,11 +2741,11 @@ export const PlayerProvider = ({ children }) => {
 
     // Immediately stop outgoing audio so old track never overlaps while resolving new track
     if (nativePlayerRef.current) {
-      try { nativePlayerRef.current.pause(); } catch (_) {}
+      try { nativePlayerRef.current.pause(); } catch (_) { }
     }
 
     setCurrentTrack(enrichedTrack);
-    AsyncStorage.setItem('@pulse_sound_last_played_track', JSON.stringify(enrichedTrack)).catch(() => {});
+    AsyncStorage.setItem('@pulse_sound_last_played_track', JSON.stringify(enrichedTrack)).catch(() => { });
     const initialSeek = typeof options.seekMillis === 'number' && options.seekMillis > 0 ? options.seekMillis : 0;
     setPlaybackPosition(initialSeek);
     const dur = parseDurationToMillis(track.duration);
@@ -2789,7 +2790,7 @@ export const PlayerProvider = ({ children }) => {
                 });
               }
             })
-            .catch(() => {});
+            .catch(() => { });
         }
         try {
           const trackList = getEffectiveTrackList();
@@ -2797,7 +2798,7 @@ export const PlayerProvider = ({ children }) => {
           if (currentIndex !== -1 && trackList.length > 1) {
             precacheNextTracks(trackList, currentIndex, 1);
           }
-        } catch (_) {}
+        } catch (_) { }
       }
     }, 4000);
   };
@@ -2824,8 +2825,8 @@ export const PlayerProvider = ({ children }) => {
       setIsPlaying(true);
       isPlayingRef.current = true;
       if (crossfadeStateRef.current.isCrossfading) {
-        if (nativePlayerRef.current) try { nativePlayerRef.current.play(); } catch (_) {}
-        if (secondaryPlayerRef.current) try { secondaryPlayerRef.current.play(); } catch (_) {}
+        if (nativePlayerRef.current) try { nativePlayerRef.current.play(); } catch (_) { }
+        if (secondaryPlayerRef.current) try { secondaryPlayerRef.current.play(); } catch (_) { }
       } else {
         if (nativePlayerRef.current && typeof nativePlayerRef.current.play === 'function') {
           try {
@@ -2840,6 +2841,32 @@ export const PlayerProvider = ({ children }) => {
       setTimeout(() => applyAudioEffects(audioEffectsRef.current), 60);
     }
   };
+
+  // Synchronize playing track and playback state with the system-wide floating overlay outside the app
+  useEffect(() => {
+    updateOverlayTrack(currentTrack, isPlaying);
+  }, [currentTrack, isPlaying]);
+
+  // Listen to remote stream commands from the floating bubble window outside the app
+  useEffect(() => {
+    const unsub = initOverlayBridge({
+      onStreamUrl: async (url) => {
+        try {
+          const res = await resolveYouTubeTrack(url);
+          if (res && res.success && res.song) {
+            playTrack(res.song);
+            updateOverlayTrack(res.song, true);
+          }
+        } catch (err) {
+          console.warn('[FloatingOverlayBridge] Stream error:', err);
+        }
+      },
+      onPlayPauseToggle: () => {
+        togglePlayPause();
+      },
+    });
+    return () => unsub();
+  }, [currentTrack, isPlaying]);
 
   // Dismiss currently playing track from mini player
   const dismissCurrentTrack = () => {
@@ -2858,7 +2885,7 @@ export const PlayerProvider = ({ children }) => {
         if (typeof nativePlayerRef.current.remove === 'function') {
           nativePlayerRef.current.remove();
         }
-      } catch (_) {}
+      } catch (_) { }
       nativePlayerRef.current = null;
     }
     setCurrentTrack(null);
@@ -2930,7 +2957,7 @@ export const PlayerProvider = ({ children }) => {
           nativePlayerRef.current.seekTo(boundedMillis / 1000);
         }
         if (isPlayingRef.current && nativePlayerRef.current.paused) {
-          try { nativePlayerRef.current.play(); } catch (_) {}
+          try { nativePlayerRef.current.play(); } catch (_) { }
         }
       } else if (currentTrack) {
         tryNativePlay(currentTrack, boundedMillis);
@@ -2945,7 +2972,7 @@ export const PlayerProvider = ({ children }) => {
     if (nativePlayerRef.current && !crossfadeStateRef.current.isCrossfading) {
       try {
         nativePlayerRef.current.volume = normalizeVolume ? 0.88 : 1.0;
-      } catch (e) {}
+      } catch (e) { }
     }
   }, [normalizeVolume]);
 

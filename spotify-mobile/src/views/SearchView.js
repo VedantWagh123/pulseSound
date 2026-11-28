@@ -278,9 +278,9 @@ export const SearchView = () => {
                   <Ionicons name="logo-youtube" size={20} color="#FF0000" />
                 </View>
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.ytBannerTitle}>Stream from YouTube</Text>
+                  <Text style={styles.ytBannerTitle}>Stream Any YouTube Song</Text>
                   <Text style={styles.ytBannerSub}>
-                    Paste any YouTube link to stream, save or download offline
+                    Paste link • Floating window over other apps • Offline download
                   </Text>
                 </View>
               </View>

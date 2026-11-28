@@ -4,13 +4,23 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
+import com.facebook.react.modules.core.DeviceEventManagerModule
 
 class PulseOverlayModule(private val reactContext: ReactApplicationContext) :
     ReactContextBaseJavaModule(reactContext) {
+
+    companion object {
+        var instance: PulseOverlayModule? = null
+    }
+
+    init {
+        instance = this
+    }
 
     override fun getName(): String = "PulseOverlayModule"
 
@@ -78,5 +88,46 @@ class PulseOverlayModule(private val reactContext: ReactApplicationContext) :
     fun isOverlayRunning(promise: Promise) {
         promise.resolve(PulseFloatingOverlayService.isServiceRunning)
     }
-}
 
+    @ReactMethod
+    fun updateTrackInfo(title: String, artist: String, artworkUrl: String, isPlaying: Boolean, promise: Promise) {
+        try {
+            PulseFloatingOverlayService.updateTrackInfo(title, artist, artworkUrl, isPlaying)
+            promise.resolve(true)
+        } catch (e: Exception) {
+            promise.reject("UPDATE_TRACK_ERROR", e.message)
+        }
+    }
+
+    // Native to JS Event Emission
+    fun sendStreamUrl(url: String) {
+        try {
+            val params = Arguments.createMap().apply {
+                putString("url", url)
+            }
+            reactContext
+                .getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
+                .emit("onFloatingStreamUrl", params)
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
+    fun sendPlayPauseToggle() {
+        try {
+            val params = Arguments.createMap()
+            reactContext
+                .getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
+                .emit("onFloatingPlayPauseToggle", params)
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
+    // Required by React Native NativeEventEmitter
+    @ReactMethod
+    fun addListener(type: String) {}
+
+    @ReactMethod
+    fun removeListeners(count: Int) {}
+}

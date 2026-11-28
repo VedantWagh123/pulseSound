@@ -1,4 +1,10 @@
-const { withAndroidManifest, withDangerousMod, withGradleProperties, createRunOncePlugin } = require('@expo/config-plugins');
+const {
+  withAndroidManifest,
+  withDangerousMod,
+  withGradleProperties,
+  withMainApplication,
+  createRunOncePlugin,
+} = require('@expo/config-plugins');
 const fs = require('fs');
 const path = require('path');
 
@@ -13,12 +19,10 @@ const withPulseOverlayManifest = (config) => {
 
     const permissions = [
       'android.permission.SYSTEM_ALERT_WINDOW',
-      'android.permission.RECORD_AUDIO',
       'android.permission.FOREGROUND_SERVICE',
       'android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK',
-      'android.permission.FOREGROUND_SERVICE_MICROPHONE',
-      'android.permission.FOREGROUND_SERVICE_SPECIAL_USE',
       'android.permission.POST_NOTIFICATIONS',
+      'android.permission.WAKE_LOCK',
     ];
 
     permissions.forEach((perm) => {
@@ -49,9 +53,17 @@ const withPulseOverlayManifest = (config) => {
             'android:name': '.PulseFloatingOverlayService',
             'android:enabled': 'true',
             'android:exported': 'false',
-            'android:foregroundServiceType': 'microphone',
+            'android:foregroundServiceType': 'mediaPlayback',
           },
         });
+      } else {
+        // Ensure foregroundServiceType is mediaPlayback
+        const existing = application.service.find(
+          (s) => s.$['android:name'] === serviceName || s.$['android:name'] === '.PulseFloatingOverlayService'
+        );
+        if (existing && existing.$) {
+          existing.$['android:foregroundServiceType'] = 'mediaPlayback';
+        }
       }
     }
 
@@ -104,8 +116,29 @@ const withPulseOverlayNativeFiles = (config) => {
   ]);
 };
 
+const withPulseOverlayMainApplication = (config) => {
+  return withMainApplication(config, (config) => {
+    let contents = config.modResults.contents;
+    if (contents && !contents.includes('PulseOverlayPackage')) {
+      if (contents.includes('PackageList(this).packages.apply {')) {
+        contents = contents.replace(
+          'PackageList(this).packages.apply {',
+          'PackageList(this).packages.apply {\n              add(PulseOverlayPackage())'
+        );
+      } else if (contents.includes('PackageList(this).packages')) {
+        contents = contents.replace(
+          'PackageList(this).packages',
+          'PackageList(this).packages.toMutableList().apply { add(PulseOverlayPackage()) }'
+        );
+      }
+      config.modResults.contents = contents;
+      console.log('[withPulseOverlay] Registered PulseOverlayPackage in MainApplication');
+    }
+    return config;
+  });
+};
+
 // Optimize APK File Size by targeting modern physical phone CPUs (arm64-v8a)
-// Excludes 30MB+ of unused x86 and x86_64 PC emulator binaries with 0 loss in audio or visual quality
 const withPulseOptimizedGradle = (config) => {
   return withGradleProperties(config, (config) => {
     const propertiesToAdd = [
@@ -126,9 +159,9 @@ const withPulseOptimizedGradle = (config) => {
 const withPulseOverlay = (config) => {
   config = withPulseOverlayManifest(config);
   config = withPulseOverlayNativeFiles(config);
+  config = withPulseOverlayMainApplication(config);
   config = withPulseOptimizedGradle(config);
   return config;
 };
 
 module.exports = createRunOncePlugin(withPulseOverlay, 'withPulseOverlay', '1.0.0');
-

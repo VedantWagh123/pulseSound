@@ -19,6 +19,13 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Clipboard from 'expo-clipboard';
 import { usePlayer } from '../context/PlayerContext';
 import { resolveYouTubeTrack, fetchYouTubeOEmbed } from '../config/api';
+import {
+  canDrawOverlays,
+  requestOverlayPermission,
+  startSystemOverlay,
+  stopSystemOverlay,
+  isSystemOverlayRunning,
+} from '../services/OverlayManager';
 
 const YOUTUBE_HISTORY_STORAGE_KEY = '@pulse_youtube_history';
 const YOUTUBE_QUEUE_STORAGE_KEY = '@pulse_youtube_stream_queue';
@@ -60,6 +67,58 @@ export const YouTubeStreamModal = () => {
   const [isQueueInfoVisible, setIsQueueInfoVisible] = useState(false);
   const [isResolvingQueue, setIsResolvingQueue] = useState(false);
   const [offlineProgressMap, setOfflineProgressMap] = useState({});
+  const [isOverlayActive, setIsOverlayActive] = useState(false);
+
+  useEffect(() => {
+    let mounted = true;
+    if (isYouTubeModalOpen) {
+      isSystemOverlayRunning().then((active) => {
+        if (mounted) setIsOverlayActive(active);
+      });
+    }
+    return () => {
+      mounted = false;
+    };
+  }, [isYouTubeModalOpen]);
+
+  const handleToggleFloatingOverlay = async () => {
+    if (isOverlayActive) {
+      await stopSystemOverlay();
+      setIsOverlayActive(false);
+      if (showInAppToast) {
+        showInAppToast('Floating window disabled', 'info');
+      }
+    } else {
+      const hasPerm = await canDrawOverlays();
+      if (!hasPerm) {
+        Alert.alert(
+          'Display Over Other Apps Permission',
+          'To show the floating window over YouTube, WhatsApp, and other apps, please enable "Display over other apps" in Android settings.',
+          [
+            { text: 'Cancel', style: 'cancel' },
+            {
+              text: 'Open Settings',
+              onPress: async () => {
+                await requestOverlayPermission();
+              },
+            },
+          ]
+        );
+        return;
+      }
+      const res = await startSystemOverlay();
+      if (res && res.success) {
+        setIsOverlayActive(true);
+        if (showInAppToast) {
+          showInAppToast('Floating window active! Look at your screen corner ✨', 'success');
+        }
+      } else if (res && res.reason === 'permission_required') {
+        await requestOverlayPermission();
+      } else if (res && res.message && showInAppToast) {
+        showInAppToast(res.message, 'info');
+      }
+    }
+  };
 
   const isSongMatch = (s1, s2) => {
     if (!s1 || !s2) return false;
@@ -441,6 +500,47 @@ export const YouTubeStreamModal = () => {
             keyboardShouldPersistTaps="handled"
             contentContainerStyle={styles.scrollContent}
           >
+            {/* System-Wide Floating Window Banner */}
+            <TouchableOpacity
+              onPress={handleToggleFloatingOverlay}
+              activeOpacity={0.82}
+              style={styles.floatingBannerCard}
+            >
+              <LinearGradient
+                colors={
+                  isOverlayActive
+                    ? ['rgba(147, 51, 234, 0.25)', 'rgba(59, 130, 246, 0.25)']
+                    : ['#18192A', '#131422']
+                }
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 0 }}
+                style={[styles.floatingBannerGrad, isOverlayActive && styles.floatingBannerGradActive]}
+              >
+                <View style={styles.floatingBannerLeft}>
+                  <View style={[styles.floatingIconBadge, isOverlayActive && styles.floatingIconBadgeActive]}>
+                    <Ionicons name="copy-outline" size={16} color={isOverlayActive ? '#C084FC' : '#94A3B8'} />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <View style={styles.floatingTitleRow}>
+                      <Text style={styles.floatingBannerTitle}>Want Floating Window?</Text>
+                      {isOverlayActive && <View style={styles.floatingLiveGlow} />}
+                    </View>
+                    <Text style={styles.floatingBannerSub}>
+                      {isOverlayActive
+                        ? 'Bubble is active on phone screen • Tap to turn off'
+                        : 'Stream in small corner circle outside app over other apps'}
+                    </Text>
+                  </View>
+                </View>
+
+                <View style={[styles.floatingPill, isOverlayActive && styles.floatingPillActive]}>
+                  <Text style={[styles.floatingPillText, isOverlayActive && styles.floatingPillTextActive]}>
+                    {isOverlayActive ? 'ACTIVE' : 'ENABLE'}
+                  </Text>
+                </View>
+              </LinearGradient>
+            </TouchableOpacity>
+
             {/* Mode Switcher Tabs */}
             <View style={styles.modeTabsRow}>
               <TouchableOpacity
@@ -1255,6 +1355,79 @@ const styles = StyleSheet.create({
   scrollContent: {
     padding: 18,
     paddingBottom: 40,
+  },
+  floatingBannerCard: {
+    marginBottom: 14,
+    borderRadius: 14,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+  },
+  floatingBannerGrad: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+  },
+  floatingBannerGradActive: {
+    borderColor: 'rgba(168, 85, 247, 0.4)',
+  },
+  floatingBannerLeft: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  floatingIconBadge: {
+    width: 32,
+    height: 32,
+    borderRadius: 10,
+    backgroundColor: 'rgba(255, 255, 255, 0.06)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  floatingIconBadgeActive: {
+    backgroundColor: 'rgba(168, 85, 247, 0.2)',
+  },
+  floatingTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  floatingBannerTitle: {
+    color: '#F8FAFC',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  floatingLiveGlow: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: '#34D399',
+  },
+  floatingBannerSub: {
+    color: '#94A3B8',
+    fontSize: 10.5,
+    marginTop: 2,
+  },
+  floatingPill: {
+    paddingVertical: 5,
+    paddingHorizontal: 10,
+    borderRadius: 20,
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+  },
+  floatingPillActive: {
+    backgroundColor: '#9333EA',
+  },
+  floatingPillText: {
+    color: '#94A3B8',
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 0.5,
+  },
+  floatingPillTextActive: {
+    color: '#FFFFFF',
   },
   modeTabsRow: {
     flexDirection: 'row',

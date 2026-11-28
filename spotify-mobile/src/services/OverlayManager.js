@@ -1,11 +1,18 @@
-import { NativeModules, Platform, Linking, Alert } from 'react-native';
+import { NativeModules, NativeEventEmitter, Platform, Linking, Alert } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 const { PulseOverlayModule } = NativeModules;
-const OVERLAY_STORAGE_KEY = '@pulse_find_floating_enabled';
+const OVERLAY_STORAGE_KEY = '@pulse_stream_floating_enabled';
+
+let overlayEventEmitter = null;
+if (PulseOverlayModule) {
+  try {
+    overlayEventEmitter = new NativeEventEmitter(PulseOverlayModule);
+  } catch (_) {}
+}
 
 /**
- * Check if the application is currently running in Expo Go
+ * Check if the application is currently running in Expo Go (missing native module)
  */
 export const isRunningInExpoGo = () => {
   return !PulseOverlayModule && Platform.OS === 'android';
@@ -25,7 +32,6 @@ export const canDrawOverlays = async () => {
     }
   }
 
-  // Fallback for Expo Go or when native module is pending prebuild
   return false;
 };
 
@@ -52,7 +58,7 @@ export const requestOverlayPermission = async () => {
 };
 
 /**
- * Start the system-wide floating overlay service (visible over Instagram, Reels, TikTok)
+ * Start the system-wide floating overlay service (visible over YouTube, WhatsApp, Home screen)
  */
 export const startSystemOverlay = async () => {
   if (Platform.OS !== 'android') return { success: false, reason: 'unsupported_platform' };
@@ -76,7 +82,7 @@ export const startSystemOverlay = async () => {
   return {
     success: false,
     reason: 'expo_go_mode',
-    message: 'System-wide overlay requires a Custom Expo Development Build (npx expo run:android). In-App floating microphone bubble is active and functional!',
+    message: 'System-wide overlay requires the compiled APK build. Floating window is fully active in APK build!',
   };
 };
 
@@ -115,3 +121,47 @@ export const isSystemOverlayRunning = async () => {
   return stored === 'true';
 };
 
+/**
+ * Update the floating window's track title, artist, and playback animation state
+ */
+export const updateOverlayTrack = (track, isPlaying = false) => {
+  if (Platform.OS !== 'android' || !PulseOverlayModule?.updateTrackInfo) return;
+
+  try {
+    const title = track?.name || track?.title || '';
+    const artist = track?.artist || track?.author || '';
+    const artworkUrl = track?.image || track?.cover || '';
+    PulseOverlayModule.updateTrackInfo(title, artist, artworkUrl, !!isPlaying);
+  } catch (_) {}
+};
+
+/**
+ * Initialize event bridge listeners for floating window actions
+ * @param {Object} handlers - { onStreamUrl: (url) => void, onPlayPauseToggle: () => void }
+ */
+export const initOverlayBridge = ({ onStreamUrl, onPlayPauseToggle }) => {
+  if (!overlayEventEmitter) return () => {};
+
+  const subs = [];
+
+  if (onStreamUrl) {
+    const subUrl = overlayEventEmitter.addListener('onFloatingStreamUrl', (event) => {
+      const url = event?.url;
+      if (url) {
+        onStreamUrl(url);
+      }
+    });
+    subs.push(subUrl);
+  }
+
+  if (onPlayPauseToggle) {
+    const subToggle = overlayEventEmitter.addListener('onFloatingPlayPauseToggle', () => {
+      onPlayPauseToggle();
+    });
+    subs.push(subToggle);
+  }
+
+  return () => {
+    subs.forEach((s) => s?.remove?.());
+  };
+};
