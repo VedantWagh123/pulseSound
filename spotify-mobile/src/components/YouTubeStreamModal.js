@@ -18,7 +18,7 @@ import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Clipboard from 'expo-clipboard';
 import { usePlayer } from '../context/PlayerContext';
-import { resolveYouTubeTrack } from '../config/api';
+import { resolveYouTubeTrack, fetchYouTubeOEmbed } from '../config/api';
 
 const YOUTUBE_HISTORY_STORAGE_KEY = '@pulse_youtube_history';
 
@@ -39,6 +39,7 @@ export const YouTubeStreamModal = () => {
   const [inputUrl, setInputUrl] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
+  const [instantPreview, setInstantPreview] = useState(null);
   const [resolvedSong, setResolvedSong] = useState(null);
   const [recentTracks, setRecentTracks] = useState([]);
   const [isExportingTrackId, setIsExportingTrackId] = useState(null);
@@ -54,6 +55,7 @@ export const YouTubeStreamModal = () => {
       }
     } else {
       setErrorMessage('');
+      setInstantPreview(null);
       setIsLoading(false);
     }
   }, [isYouTubeModalOpen, initialYouTubeUrl]);
@@ -108,16 +110,32 @@ export const YouTubeStreamModal = () => {
     setErrorMessage('');
     setResolvedSong(null);
 
+    // 1. Instant 150ms oEmbed Visual Feedback
+    fetchYouTubeOEmbed(target).then((oembedData) => {
+      if (oembedData) {
+        setInstantPreview({
+          name: oembedData.title,
+          artist: oembedData.author,
+          image: oembedData.thumbnail,
+          videoId: oembedData.videoId,
+          duration: 'Resolving stream...',
+        });
+      }
+    }).catch(() => {});
+
+    // 2. High-speed stream resolution in parallel
     const result = await resolveYouTubeTrack(target);
     setIsLoading(false);
 
     if (result && result.success && result.song) {
+      setInstantPreview(null);
       setResolvedSong(result.song);
       saveToHistory(result.song);
       if (showInAppToast) {
         showInAppToast(`⚡ Ready: ${result.song.name}`, 'success');
       }
     } else {
+      setInstantPreview(null);
       setErrorMessage(result?.message || 'Could not extract audio stream from this link. Please check the URL.');
     }
   };
@@ -290,6 +308,33 @@ export const YouTubeStreamModal = () => {
                 <Text style={styles.errorText}>{errorMessage}</Text>
               </View>
             ) : null}
+
+            {/* Instant oEmbed 150ms Preview Card while audio stream is resolving */}
+            {instantPreview && !resolvedSong && (
+              <View style={[styles.resolvedCard, { borderColor: 'rgba(168, 85, 247, 0.45)' }]}>
+                <View style={styles.previewTop}>
+                  <Image
+                    source={typeof instantPreview.image === 'string' ? { uri: instantPreview.image } : instantPreview.image}
+                    style={styles.previewArtwork}
+                    resizeMode="cover"
+                  />
+                  <View style={styles.previewMeta}>
+                    <Text numberOfLines={2} style={styles.previewTitle}>
+                      {instantPreview.name}
+                    </Text>
+                    <Text numberOfLines={1} style={styles.previewArtist}>
+                      {instantPreview.artist}
+                    </Text>
+                    <View style={styles.metaBadgeRow}>
+                      <View style={[styles.liveStreamBadge, { backgroundColor: 'rgba(168, 85, 247, 0.18)', flexDirection: 'row', alignItems: 'center', gap: 5 }]}>
+                        <ActivityIndicator size="small" color="#C084FC" style={{ transform: [{ scale: 0.7 }] }} />
+                        <Text style={[styles.liveStreamBadgeText, { color: '#C084FC' }]}>⚡ Preparing Audio Stream...</Text>
+                      </View>
+                    </View>
+                  </View>
+                </View>
+              </View>
+            )}
 
             {/* Active Resolved Song Preview Card */}
             {resolvedSong && (

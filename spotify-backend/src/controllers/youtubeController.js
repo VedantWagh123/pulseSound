@@ -10,38 +10,35 @@ import { uploadVideoFast } from './songController.js';
 const streamCache = new Map();
 
 // Helper to fetch YouTube video info safely and quickly across cloud environments like Render
-// Single Ytdl instance with VisionOS (ultra-fast, no player needed for music) + TV (bypasses bot verification) + WebEmbedded
 export const fetchYouTubeInfo = async (videoId) => {
+    // 1. Fast Primary Ytdl
     try {
-        const ytdl = new Ytdl({
-            clients: [Client.VisionOS, Client.Tv, Client.WebEmbedded],
-            timeoutMs: 14000,
-        });
+        const ytdl = new Ytdl({ timeoutMs: 9000 });
         const info = await ytdl.getInfo(videoId);
         if (info && Array.isArray(info.formats) && info.formats.length > 0) {
             return info;
         }
     } catch (err) {
-        console.warn(`[YouTube Resolver] Fast multi-client failed for ${videoId}:`, err.message);
+        console.warn(`[YouTube Resolver] Fast ytdl note for ${videoId}:`, err.message);
     }
 
-    // Fallback: try TV client alone if bot verification was triggered
+    // 2. Fallback with WebEmbedded client
     try {
-        const ytdlTv = new Ytdl({
-            clients: [Client.Tv],
-            timeoutMs: 12000,
+        const ytdlWeb = new Ytdl({
+            clients: [Client.WebEmbedded],
+            timeoutMs: 10000,
         });
-        const info = await ytdlTv.getInfo(videoId);
+        const info = await ytdlWeb.getInfo(videoId);
         if (info && Array.isArray(info.formats) && info.formats.length > 0) {
             return info;
         }
-    } catch (tvErr) {
-        console.warn(`[YouTube Resolver] TV fallback failed for ${videoId}:`, tvErr.message);
+    } catch (fallbackErr) {
+        console.warn(`[YouTube Resolver] WebEmbedded fallback note for ${videoId}:`, fallbackErr.message);
     }
 
-    // Ultimate fallback to default client
-    const ytdlDefault = new Ytdl({ timeoutMs: 20000 });
-    return await ytdlDefault.getInfo(videoId);
+    // 3. Ultimate fallback
+    const ytdlFinal = new Ytdl({ timeoutMs: 12000 });
+    return await ytdlFinal.getInfo(videoId);
 };
 
 // Helper to extract 11-char YouTube Video ID from any URL or raw ID
@@ -132,43 +129,46 @@ export const resolveYouTube = async (req, res) => {
             });
         }
 
-        // Upsert into MongoDB song collection so it has a valid permanent ID and works everywhere in the app
+        // Check if track was already saved in MongoDB (e.g. from an admin import)
         let songDoc = await songModel.findOne({ youtubeVideoId: videoId });
 
-        if (!songDoc) {
-            songDoc = await songModel.create({
-                name: details.title,
-                desc: `YouTube Track by ${details.artist}`,
-                album: "YouTube Music",
-                artist: details.artist,
-                image: details.image,
-                file: formatUrl,
-                originalFile: formatUrl,
-                streamUrl96k: formatUrl,
-                streamUrl128k: formatUrl,
-                duration: details.duration,
-                durationMillis: details.durationMillis,
-                bitrate: details.bitrate,
-                youtubeVideoId: videoId,
-                isYoutubeSong: true,
-                isPlaylistOnly: false,
-            });
-        } else {
-            // Refresh stream URL in case original Google token expired
-            songDoc.file = formatUrl;
-            songDoc.originalFile = formatUrl;
-            songDoc.streamUrl96k = formatUrl;
-            songDoc.streamUrl128k = formatUrl;
-            if (details.image) songDoc.image = details.image;
-            if (details.duration) songDoc.duration = details.duration;
-            await songDoc.save();
-        }
+        const hostUrl = `${req.protocol}://${req.get('host')}`;
+        const proxyStreamUrl = `${hostUrl}/api/youtube/stream/${videoId}`;
+
+        // Construct high-performance streaming track object (avoids temporary garbage in MongoDB)
+        const streamingSong = songDoc ? {
+            ...songDoc.toObject(),
+            file: formatUrl,
+            proxyStreamUrl,
+            isStreamingTrack: true,
+        } : {
+            _id: `yt-${videoId}`,
+            id: `yt-${videoId}`,
+            name: details.title,
+            desc: `YouTube Track • ${details.artist}`,
+            album: "YouTube Stream",
+            artist: details.artist,
+            image: details.image,
+            file: formatUrl,
+            proxyStreamUrl,
+            originalFile: formatUrl,
+            streamUrl96k: formatUrl,
+            streamUrl128k: formatUrl,
+            duration: details.duration,
+            durationMillis: details.durationMillis,
+            bitrate: details.bitrate,
+            youtubeVideoId: videoId,
+            isYoutubeSong: true,
+            isStreamingTrack: true, // Marked so player and filters know this is an active live stream!
+            isBackend: false,
+        };
 
         return res.json({
             success: true,
             message: `Ready to play: ${details.title}`,
-            song: songDoc,
+            song: streamingSong,
             directStreamUrl: formatUrl,
+            proxyStreamUrl,
         });
     } catch (error) {
         console.error("YouTube Resolve Error:", error.message);

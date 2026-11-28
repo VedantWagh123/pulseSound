@@ -83,6 +83,47 @@ export const startKeepAlive = () => {
   } catch (_) {}
 };
 
+// Helper to extract 11-char YouTube Video ID from any URL or raw ID
+export const extractYouTubeVideoId = (input) => {
+  if (!input || typeof input !== 'string') return null;
+  const trimmed = input.trim();
+  if (/^[a-zA-Z0-9_-]{11}$/.test(trimmed)) return trimmed;
+  const patterns = [
+    /(?:youtu\.be\/|youtube\.com\/(?:embed\/|v\/|watch\?v=|shorts\/|live\/|watch\?.+&v=))([\w-]{11})/,
+    /youtube\.com\/playlist\?list=([\w-]+)/,
+  ];
+  for (const pattern of patterns) {
+    const match = trimmed.match(pattern);
+    if (match && match[1]) return match[1];
+  }
+  return null;
+};
+
+// Instant 150ms YouTube oEmbed Metadata Fetcher (Zero bot checks, Google Official API)
+export const fetchYouTubeOEmbed = async (urlOrId) => {
+  try {
+    const videoId = extractYouTubeVideoId(urlOrId);
+    if (!videoId) return null;
+    const targetUrl = `https://www.youtube.com/watch?v=${videoId}`;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 4000);
+    const res = await fetch(`https://www.youtube.com/oembed?url=${encodeURIComponent(targetUrl)}&format=json`, {
+      signal: controller.signal,
+    });
+    clearTimeout(timer);
+    if (res.ok) {
+      const data = await res.json();
+      return {
+        videoId,
+        title: (data.title || 'YouTube Track').trim(),
+        author: (data.author_name || 'YouTube Artist').trim(),
+        thumbnail: data.thumbnail_url || `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+      };
+    }
+  } catch (_) {}
+  return null;
+};
+
 // Resilient backend streaming proxy URL for YouTube tracks (bypasses Google's 403 IP locks)
 export const getYouTubeProxyStreamUrl = (videoId) => {
   const host = cachedWorkingHost || 'https://pulsesound.onrender.com';
@@ -146,6 +187,11 @@ export const isMockOrLegacySong = (s) => {
 
   // Predefined bundled asset number (from require('./song1.mp3'))
   if (typeof file === 'number') return true;
+
+  // Active user-initiated YouTube streaming tracks are ALWAYS playable
+  if (s.isStreamingTrack === true || s.isLiveStream === true) {
+    return false;
+  }
 
   // DEAD / UNWANTED DIRECT YOUTUBE STREAMS (Non-Cloudinary, expired googlevideo links)
   const fileStr = typeof file === 'string' ? file : '';
@@ -226,7 +272,9 @@ export const normalizeBackendSong = (song, index = 0) => {
     fileSize: song.fileSize || 0,
     youtubeVideoId: song.youtubeVideoId || '',
     isYoutubeSong: Boolean(song.isYoutubeSong || song.youtubeVideoId),
-    isBackend: true,
+    isStreamingTrack: Boolean(song.isStreamingTrack),
+    proxyStreamUrl: song.proxyStreamUrl || '',
+    isBackend: Boolean(song.isBackend !== false),
   };
 };
 

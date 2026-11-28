@@ -2088,6 +2088,10 @@ export const PlayerProvider = ({ children }) => {
       }
     }
 
+    if (!streamUrl && track?.proxyStreamUrl) {
+      streamUrl = track.proxyStreamUrl;
+    }
+
     if (typeof streamUrl === 'string' && streamUrl) {
       const cleanUrl = streamUrl.includes('/br_')
         ? streamUrl.replace(/\/br_[0-9]+k,?[^/]*\//, '/')
