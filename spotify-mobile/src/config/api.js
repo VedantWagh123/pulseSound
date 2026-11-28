@@ -1,5 +1,6 @@
 import { NativeModules, Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as Network from 'expo-network';
 
 // Dynamically extract the Metro host IP that Expo used to serve the bundle
 const getHostFromExpo = () => {
@@ -16,6 +17,34 @@ const getHostFromExpo = () => {
 };
 
 let customServerHost = null;
+let dynamicSubnetHosts = [];
+
+// Dynamically derive LAN candidates from the phone's current Wi-Fi/hotspot IP subnet
+export const discoverDynamicSubnetHosts = async () => {
+  try {
+    const phoneIp = await Network.getIpAddressAsync();
+    if (phoneIp && typeof phoneIp === 'string' && phoneIp.includes('.')) {
+      const lastDot = phoneIp.lastIndexOf('.');
+      const subnet = phoneIp.substring(0, lastDot);
+      const candidates = [
+        `http://${subnet}.4:4000`,
+        `http://${subnet}.2:4000`,
+        `http://${subnet}.1:4000`,
+        `http://${subnet}.3:4000`,
+        `http://${subnet}.5:4000`,
+        `http://${subnet}.100:4000`,
+      ];
+      dynamicSubnetHosts = candidates;
+      return candidates;
+    }
+  } catch (_) {}
+  return [];
+};
+
+// Immediate eager discovery on module load
+try {
+  discoverDynamicSubnetHosts().catch(() => {});
+} catch (_) {}
 
 // Immediately restore custom server IP preference if configured by user
 try {
@@ -69,15 +98,27 @@ export const getCandidateHosts = () => {
   }
 
   // 1. Current Machine IP on local Wi-Fi (Ultra-fast direct connection for phone & local dev)
+  list.push('http://10.13.120.4:4000');
   list.push('http://10.63.239.4:4000');
   list.push('http://10.92.55.4:4000');
 
-  // 2. Metro host if different and not an emulator loopback
-  if (expoHost && expoHost !== '10.63.239.4' && expoHost !== '10.92.55.4' && expoHost !== '10.0.2.2' && expoHost !== 'localhost') {
+  // 2. Dynamic subnet hosts derived from phone's actual Wi-Fi/Hotspot IP
+  if (Array.isArray(dynamicSubnetHosts) && dynamicSubnetHosts.length > 0) {
+    dynamicSubnetHosts.forEach((h) => list.push(h));
+  }
+
+  // 3. Common LAN IP candidates
+  list.push('http://192.168.1.4:4000');
+  list.push('http://192.168.0.4:4000');
+  list.push('http://192.168.1.2:4000');
+  list.push('http://192.168.0.2:4000');
+
+  // 4. Metro host if different and not an emulator loopback
+  if (expoHost && !list.includes(`http://${expoHost}:4000`) && expoHost !== '10.0.2.2' && expoHost !== 'localhost') {
     list.push(`http://${expoHost}:4000`);
   }
 
-  // 3. Primary Cloud Production Server (Render fallback)
+  // 5. Primary Cloud Production Server (Render fallback)
   list.push('https://pulsesound.onrender.com');
 
   // Emulator loopback ONLY if running in an Android Studio emulator during active dev
@@ -95,9 +136,12 @@ export const getCandidateHosts = () => {
 
 // Auto-detect live backend server on local Wi-Fi network
 export const autoDetectLocalServer = async () => {
+  await discoverDynamicSubnetHosts().catch(() => {});
   const candidates = [
+    'http://10.13.120.4:4000',
     'http://10.63.239.4:4000',
     'http://10.92.55.4:4000',
+    ...(dynamicSubnetHosts || []),
     'http://192.168.1.4:4000',
     'http://192.168.0.4:4000',
     'http://192.168.1.100:4000',
@@ -110,7 +154,9 @@ export const autoDetectLocalServer = async () => {
     candidates.unshift(customServerHost);
   }
 
-  for (const host of candidates) {
+  const uniqueCandidates = Array.from(new Set(candidates));
+
+  for (const host of uniqueCandidates) {
     try {
       const ctrl = new AbortController();
       const t = setTimeout(() => ctrl.abort(), 1200);
@@ -236,7 +282,7 @@ export const fetchYouTubeOEmbed = async (urlOrId) => {
 // Resilient backend streaming proxy URL for YouTube tracks (bypasses Google's 403 IP locks)
 export const getYouTubeProxyStreamUrl = (videoId) => {
   const isDev = typeof __DEV__ !== 'undefined' ? Boolean(__DEV__) : false;
-  const defaultHost = isDev ? 'http://10.92.55.4:4000' : 'https://pulsesound.onrender.com';
+  const defaultHost = isDev ? 'http://10.13.120.4:4000' : 'https://pulsesound.onrender.com';
   const host = cachedWorkingHost || defaultHost;
   return `${host}/api/youtube/stream/${videoId}`;
 };
@@ -383,7 +429,7 @@ export const normalizeBackendSong = (song, index = 0) => {
     '';
 
   const isYt = Boolean(song.isStreamingTrack || song.isYoutubeSong || ytVideoId || rawId.startsWith('yt-'));
-  const host = cachedWorkingHost || 'http://10.92.55.4:4000';
+  const host = cachedWorkingHost || 'http://10.13.120.4:4000';
 
   let proxyUrl = song.proxyStreamUrl;
   if (!proxyUrl && ytVideoId) {
@@ -618,6 +664,15 @@ export const postAuthRequest = async (endpoint, body) => {
 
 // Resilient API request to resolve a YouTube link into a Playable Song in 1-2s
 export const resolveYouTubeTrack = async (url) => {
+  if (!dynamicSubnetHosts || dynamicSubnetHosts.length === 0) {
+    try {
+      await Promise.race([
+        discoverDynamicSubnetHosts(),
+        new Promise((r) => setTimeout(r, 400)),
+      ]);
+    } catch (_) {}
+  }
+
   const hosts = cachedWorkingHost ? [cachedWorkingHost, ...getCandidateHosts()] : getCandidateHosts();
   const uniqueHosts = Array.from(new Set(hosts));
 
@@ -637,9 +692,9 @@ export const resolveYouTubeTrack = async (url) => {
   for (const host of uniqueHosts) {
     try {
       const isRender = host.includes('onrender.com');
-      // Local LAN hosts respond in 1.4s; if unreachable, fail fast in 3.5s.
+      // Local LAN hosts respond in 1-2s; if unreachable, fail fast in 1800ms.
       // Render cloud instances may be waking up, give them up to 26s before timing out.
-      const timeoutMs = isLocalHost(host) ? 2200 : (isRender ? 20000 : 10000);
+      const timeoutMs = isLocalHost(host) ? 1800 : (isRender ? 20000 : 10000);
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), timeoutMs);
 
@@ -708,7 +763,7 @@ export const resolveYouTubeTrack = async (url) => {
   }
 
   if (lastError.includes('timed out') || lastError.includes('failed to connect') || lastError.includes('ConnectException') || lastError.includes('Could not reach')) {
-    lastError = 'Unable to reach backend stream server. Please ensure backend is running (10.63.239.4:4000) and both devices are on the same Wi-Fi.';
+    lastError = 'Unable to reach backend stream server. Please ensure backend is running (Laptop IP: 10.13.120.4:4000) and both devices are connected to the same Wi-Fi or mobile hotspot.';
   }
 
   return { success: false, message: lastError };

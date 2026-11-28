@@ -77,7 +77,7 @@ export const YouTubeStreamModal = () => {
   const [offlineProgressMap, setOfflineProgressMap] = useState({});
   const [isOverlayActive, setIsOverlayActive] = useState(false);
   const [showIpInput, setShowIpInput] = useState(false);
-  const [manualIp, setManualIp] = useState('10.63.239.4');
+  const [manualIp, setManualIp] = useState('10.13.120.4');
 
   const handleAutoDetectServer = async () => {
     if (showInAppToast) {
@@ -802,7 +802,7 @@ export const YouTubeStreamModal = () => {
                       <TextInput
                         value={manualIp}
                         onChangeText={setManualIp}
-                        placeholder="e.g. 10.63.239.4"
+                        placeholder="e.g. 10.13.120.4"
                         placeholderTextColor="#64748B"
                         style={styles.ipTextInput}
                         autoCapitalize="none"

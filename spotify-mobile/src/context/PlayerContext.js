@@ -2229,7 +2229,7 @@ export const PlayerProvider = ({ children }) => {
     if (isYt && ytVideoId) {
       let proxy = track?.proxyStreamUrl || (typeof streamUrl === 'string' && streamUrl.includes('/api/youtube/stream') ? streamUrl : null);
       const isDev = typeof __DEV__ !== 'undefined' ? Boolean(__DEV__) : false;
-      const isStaleLocal = !isDev && proxy && (proxy.includes('10.92.55.4') || proxy.includes('localhost') || proxy.includes('10.0.2.2'));
+      const isStaleLocal = proxy && (proxy.includes('10.92.55.4') || proxy.includes('10.63.239.4') || proxy.includes('localhost') || proxy.includes('10.0.2.2') || proxy.includes('127.0.0.1'));
       if (!proxy || proxy.includes('googlevideo.com') || (proxy.includes('localhost') && Platform.OS === 'android') || isStaleLocal) {
         proxy = getYouTubeProxyStreamUrl(ytVideoId);
       }
