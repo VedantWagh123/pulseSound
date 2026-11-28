@@ -20,25 +20,26 @@ export const getCandidateHosts = () => {
   const expoHost = getHostFromExpo();
   const list = [];
 
-  // 1. Primary Cloud Production Server (Render)
-  list.push('https://pulsesound.onrender.com');
-
-  // 2. Host where Expo bundle was loaded from (exact developer machine IP)
+  // 1. Host where Expo bundle was loaded from (exact developer machine IP)
   if (expoHost) {
     list.push(`http://${expoHost}:4000`);
   }
 
-  // 3. Active Metro LAN IP
-  list.push('http://10.99.82.4:4000');
-  list.push('http://10.78.124.4:4000');
+  // 2. Active Metro LAN IP (Development Machine Wi-Fi)
+  list.push('http://10.92.55.4:4000');
+
+  // 3. Primary Cloud Production Server (Render)
+  list.push('https://pulsesound.onrender.com');
 
   // 4. Android Emulator loopback
   if (Platform.OS === 'android') {
     list.push('http://10.0.2.2:4000');
   }
 
-  // 5. Localhost for Web / Simulator
-  list.push('http://localhost:4000');
+  // 5. Localhost ONLY for Web / Simulator / Desktop - NEVER for physical Android (avoids java.net.ConnectException)
+  if (Platform.OS !== 'android') {
+    list.push('http://localhost:4000');
+  }
 
   return Array.from(new Set(list));
 };
@@ -439,8 +440,9 @@ export const postAuthRequest = async (endpoint, body) => {
 
   for (const host of uniqueHosts) {
     try {
+      const isLocal = host.includes('10.') || host.includes('192.168.') || host.includes('10.0.2.2') || host.includes('localhost');
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 6000);
+      const timer = setTimeout(() => controller.abort(), isLocal ? 3500 : 7000);
 
       const res = await fetch(`${host}${endpoint}`, {
         method: 'POST',
@@ -459,24 +461,44 @@ export const postAuthRequest = async (endpoint, body) => {
         return json;
       }
     } catch (err) {
-      lastError = err?.message || 'Network request failed';
+      if (err.name !== 'AbortError') {
+        const msg = String(err?.message || '');
+        if (msg.includes('ConnectException') || msg.includes('failed to connect') || msg.includes('Network request failed') || msg.includes('localhost')) {
+          lastError = 'Unable to reach backend server. Please verify your internet connection.';
+        } else {
+          lastError = msg;
+        }
+      }
     }
   }
 
   return { success: false, message: lastError };
 };
 
-// Resilient API request to resolve a YouTube link into a Playable Song
+// Resilient API request to resolve a YouTube link into a Playable Song in 1-2s
 export const resolveYouTubeTrack = async (url) => {
   const hosts = cachedWorkingHost ? [cachedWorkingHost, ...getCandidateHosts()] : getCandidateHosts();
   const uniqueHosts = Array.from(new Set(hosts));
+
+  if (uniqueHosts.length === 0) {
+    return { success: false, message: 'No streaming server configured.' };
+  }
+
+  const isLocalHost = (h) =>
+    h.includes('10.') ||
+    h.includes('192.168.') ||
+    h.includes('172.') ||
+    h.includes('10.0.2.2') ||
+    h.includes('localhost');
 
   let lastError = 'Could not connect to stream resolver. Please check your internet connection.';
 
   for (const host of uniqueHosts) {
     try {
+      // Local LAN hosts respond in 1.4s; if unreachable (mobile data), fail fast in 3.5s
+      const timeoutMs = isLocalHost(host) ? 3500 : 12000;
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 15000);
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
 
       const res = await fetch(`${host}/api/youtube/resolve`, {
         method: 'POST',
@@ -506,9 +528,24 @@ export const resolveYouTubeTrack = async (url) => {
       }
     } catch (err) {
       if (err.name !== 'AbortError') {
-        lastError = err?.message || lastError;
+        const msg = String(err?.message || '');
+        if (
+          msg.includes('ConnectException') ||
+          msg.includes('failed to connect') ||
+          msg.includes('Network request failed') ||
+          msg.includes('ECONNREFUSED') ||
+          msg.includes('localhost')
+        ) {
+          lastError = 'Stream server is waking up. Please check your connection and try again.';
+        } else {
+          lastError = msg;
+        }
       }
     }
+  }
+
+  if (lastError.includes('failed to connect') || lastError.includes('ConnectException')) {
+    lastError = 'Stream server is waking up or offline. Please check your network and try again.';
   }
 
   return { success: false, message: lastError };
