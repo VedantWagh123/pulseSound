@@ -348,6 +348,7 @@ export const PlayerProvider = ({ children }) => {
 
   // Playlists & Liked Songs Real-time State
   const [likedSongIds, setLikedSongIds] = useState([]);
+  const [likedSongsMetadata, setLikedSongsMetadata] = useState({});
   const [playlists, setPlaylists] = useState([]);
   const [selectedPlaylist, setSelectedPlaylist] = useState(null);
   const [addToPlaylistSong, setAddToPlaylistSong] = useState(null);
@@ -399,6 +400,16 @@ export const PlayerProvider = ({ children }) => {
             );
             setLikedSongIds(cleanLikes);
             AsyncStorage.setItem('@pulse_sound_liked_song_ids', JSON.stringify(cleanLikes)).catch(() => {});
+          }
+        }
+      } catch (_) {}
+
+      try {
+        const rawMeta = await AsyncStorage.getItem('@pulse_sound_liked_songs_metadata');
+        if (rawMeta) {
+          const parsed = JSON.parse(rawMeta);
+          if (parsed && typeof parsed === 'object') {
+            setLikedSongsMetadata(parsed);
           }
         }
       } catch (_) {}
@@ -626,38 +637,107 @@ export const PlayerProvider = ({ children }) => {
   };
 
   // Toggle Like Song with automatic background pre-caching for offline access
-  const toggleLikeSong = (songId) => {
+  const toggleLikeSong = (songId, songObj = null) => {
+    if (!songId && songId !== 0) return;
+    const sId = String(songId);
+
     setLikedSongIds((prev) => {
-      const isCurrentlyLiked = prev.includes(songId) || prev.includes(Number(songId));
+      const isCurrentlyLiked = prev.some((id) => String(id) === sId || Number(id) === Number(sId));
       const next = isCurrentlyLiked
-        ? prev.filter((id) => id !== songId && id !== Number(songId))
-        : [...prev, songId];
+        ? prev.filter((id) => String(id) !== sId && Number(id) !== Number(sId))
+        : [...prev, sId];
 
       AsyncStorage.setItem('@pulse_sound_liked_song_ids', JSON.stringify(next)).catch(() => {});
 
-      const found = (songsRef.current || []).find(
-        (s) => String(s._id || s.id) === String(songId) || String(s.id) === String(songId)
-      );
+      const active = currentTrackRef.current;
+      const candidate = songObj ||
+        (active && String(active._id || active.id) === sId ? active : null) ||
+        (songsRef.current || []).find((s) => String(s._id || s.id) === sId) ||
+        (downloadedSongsRef.current ? downloadedSongsRef.current[sId] : null);
 
-      // When user likes a song:
-      if (!isCurrentlyLiked && found) {
-        // 1. In-App Notification & Toast
+      if (!isCurrentlyLiked && candidate) {
+        setLikedSongsMetadata((prevMeta) => {
+          const updated = { ...prevMeta, [sId]: candidate };
+          AsyncStorage.setItem('@pulse_sound_liked_songs_metadata', JSON.stringify(updated)).catch(() => {});
+          return updated;
+        });
+
         addNotification({
           type: 'like',
           title: 'Song Liked',
-          message: `"${found.name}" added to your Liked Songs.`,
-          song: found,
+          message: `"${candidate.name}" added to your Liked Songs.`,
+          song: candidate,
         });
 
-        // 2. Automatically cache to local device storage for 100% offline playback
-        triggerStrictAutoCache(found);
+        if (showInAppToast) {
+          showInAppToast(`Added to Liked Songs ❤️`, 'success');
+        }
+
+        triggerStrictAutoCache(candidate);
+      } else if (isCurrentlyLiked) {
+        setLikedSongsMetadata((prevMeta) => {
+          const updated = { ...prevMeta };
+          delete updated[sId];
+          AsyncStorage.setItem('@pulse_sound_liked_songs_metadata', JSON.stringify(updated)).catch(() => {});
+          return updated;
+        });
+
+        if (showInAppToast) {
+          showInAppToast(`Removed from Liked Songs`, 'info');
+        }
       }
 
       return next;
     });
   };
 
-  const isSongLiked = (songId) => likedSongIds.includes(songId);
+  const isSongLiked = (songId) => {
+    if (!songId && songId !== 0) return false;
+    const sId = String(songId);
+    return likedSongIds.some((id) => String(id) === sId || Number(id) === Number(sId));
+  };
+
+  // Unified Liked Songs array that automatically combines catalogue tracks + YouTube stream tracks + offline tracks
+  const allLikedSongs = useMemo(() => {
+    const list = [];
+    const seen = new Set();
+
+    // 1. Catalogue songs that are liked
+    for (const s of (songs || [])) {
+      if (!s || isMockOrLegacySong(s)) continue;
+      const sId = String(s._id || s.id);
+      if (isSongLiked(sId)) {
+        seen.add(sId);
+        list.push(s);
+      }
+    }
+
+    // 2. Custom liked metadata (e.g. user-streamed YouTube tracks)
+    for (const [id, s] of Object.entries(likedSongsMetadata || {})) {
+      if (!s || isMockOrLegacySong(s)) continue;
+      if (!seen.has(id) && isSongLiked(id)) {
+        seen.add(id);
+        list.push(s);
+      }
+    }
+
+    // 3. Fallback from downloaded tracks or current track
+    for (const id of likedSongIds) {
+      const sId = String(id);
+      if (!seen.has(sId)) {
+        const dl = downloadedSongs ? downloadedSongs[sId] : null;
+        if (dl && !isMockOrLegacySong(dl)) {
+          seen.add(sId);
+          list.push(dl);
+        } else if (currentTrack && String(currentTrack._id || currentTrack.id) === sId) {
+          seen.add(sId);
+          list.push(currentTrack);
+        }
+      }
+    }
+
+    return list;
+  }, [songs, likedSongIds, likedSongsMetadata, downloadedSongs, currentTrack]);
 
   // Create new Playlist
   const createPlaylist = (name, initialSongId = null) => {
@@ -2900,6 +2980,8 @@ export const PlayerProvider = ({ children }) => {
         isProfileOpen,
         setIsProfileOpen,
         likedSongIds,
+        likedSongsMetadata,
+        allLikedSongs,
         toggleLikeSong,
         isSongLiked,
         playlists,

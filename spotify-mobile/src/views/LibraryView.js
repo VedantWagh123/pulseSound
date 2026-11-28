@@ -30,6 +30,7 @@ export const LibraryView = () => {
     createPlaylist,
     deletePlaylist,
     likedSongIds,
+    allLikedSongs,
     setSelectedPlaylist,
     publicPlaylists,
     refreshBackendData,
@@ -282,8 +283,10 @@ export const LibraryView = () => {
     }
   };
 
-  // Get liked songs objects (Excluding dead tracks)
-  const likedSongs = songs.filter((s) => !isMockOrLegacySong(s) && (likedSongIds || []).includes(s.id || s._id));
+  // Get liked songs objects (Includes catalogue songs, YouTube stream tracks, and offline tracks)
+  const likedSongs = allLikedSongs && allLikedSongs.length > 0
+    ? allLikedSongs
+    : songs.filter((s) => !isMockOrLegacySong(s) && (likedSongIds || []).includes(s.id || s._id));
 
   // Filter playlists based on search query
   const filteredPlaylists = (playlists || []).filter((pl) =>

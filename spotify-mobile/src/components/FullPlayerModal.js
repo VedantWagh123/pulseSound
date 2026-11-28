@@ -856,7 +856,7 @@ export const FullPlayerModal = () => {
                   <TouchableOpacity
                     onPress={() => {
                       resetAutoHideTimer();
-                      toggleLikeSong && toggleLikeSong(trackId);
+                      toggleLikeSong && toggleLikeSong(trackId, currentTrack);
                     }}
                     style={styles.iconBtn}
                     hitSlop={{ top: 10, bottom: 10, left: 6, right: 6 }}
@@ -1095,7 +1095,7 @@ export const FullPlayerModal = () => {
                       style={styles.menuItem}
                       onPress={() => {
                         setIsMenuOpen(false);
-                        toggleLikeSong && toggleLikeSong(trackId);
+                        toggleLikeSong && toggleLikeSong(trackId, currentTrack);
                       }}
                     >
                       <Ionicons

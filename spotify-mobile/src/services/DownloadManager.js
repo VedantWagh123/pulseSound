@@ -1,3 +1,4 @@
+import { Platform } from 'react-native';
 import * as FileSystem from 'expo-file-system/legacy';
 import { Paths } from 'expo-file-system';
 import { Asset } from 'expo-asset';
@@ -5,6 +6,7 @@ import * as Network from 'expo-network';
 import * as MediaLibrary from 'expo-media-library';
 import * as Sharing from 'expo-sharing';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { getYouTubeProxyStreamUrl } from '../config/api';
 
 const STORAGE_KEYS = {
   DOWNLOADS: '@pulse_sound_downloads_v2',
@@ -835,10 +837,24 @@ export const downloadTrack = async (song, options = {}, onProgress = () => {}) =
       }
     }
 
-    // 4. Case B: Cloudinary / Remote Audio
-    const rawTarget = quality === '128k'
+    // 4. Case B: Cloudinary / Remote Audio / YouTube stream
+    const isYt = Boolean(
+      song.isStreamingTrack ||
+      song.isYoutubeSong ||
+      songId.startsWith('yt-') ||
+      (typeof song.file === 'string' && (song.file.includes('/api/youtube/') || song.file.includes('googlevideo.com')))
+    );
+
+    let rawTarget = quality === '128k'
       ? (song.streamUrl128k || song.file)
       : (song.streamUrl96k || song.file);
+
+    if (isYt) {
+      const ytId = song.youtubeVideoId || (songId.startsWith('yt-') ? songId.replace('yt-', '') : '') || '';
+      if (!rawTarget || rawTarget.includes('googlevideo.com') || (rawTarget.includes('localhost') && Platform.OS === 'android') || !rawTarget.startsWith('http')) {
+        rawTarget = getYouTubeProxyStreamUrl(ytId || songId.replace('yt-', ''));
+      }
+    }
 
     if (typeof rawTarget !== 'string' || !rawTarget.startsWith('http')) {
       return {
@@ -848,51 +864,39 @@ export const downloadTrack = async (song, options = {}, onProgress = () => {}) =
       };
     }
 
-    // Ensure HTTPS to prevent Android cleartext network blocks
-    const secureTarget = rawTarget.replace('http://res.cloudinary.com', 'https://res.cloudinary.com');
-    const targetUrl = getCompressedCloudinaryUrl(secureTarget, quality).replace('http://res.cloudinary.com', 'https://res.cloudinary.com');
+    // Ensure HTTPS for Cloudinary to prevent Android cleartext network blocks
+    const secureTarget = rawTarget.includes('cloudinary.com')
+      ? rawTarget.replace('http://res.cloudinary.com', 'https://res.cloudinary.com')
+      : rawTarget;
+    const targetUrl = isYt
+      ? secureTarget
+      : getCompressedCloudinaryUrl(secureTarget, quality).replace('http://res.cloudinary.com', 'https://res.cloudinary.com');
 
-    activeProgress.set(songId, 0.01);
+    activeProgress.set(songId, 0.05);
     notifySubscribers();
 
     // 5. Download with progress callbacks and automatic fallback
     let downloadResult = null;
-    try {
-      const downloadResumable = FileSystem.createDownloadResumable(
-        targetUrl,
-        targetFileDest,
-        {},
-        (downloadProgress) => {
-          const total = downloadProgress.totalBytesExpectedToWrite;
-          const written = downloadProgress.totalBytesWritten;
-          const progress = total > 0 ? written / total : 0;
-          const clamped = Math.min(0.98, Math.max(0.02, progress));
-          activeProgress.set(songId, clamped);
-          onProgress(clamped);
-          notifySubscribers();
-        }
-      );
+    let fileInfo = { exists: false, size: 0 };
 
-      activeTasks.set(songId, downloadResumable);
-      downloadResult = await downloadResumable.downloadAsync();
-    } catch (primaryErr) {
-      console.log('Primary compressed download failed, falling back to secureTarget:', primaryErr?.message);
-    } finally {
-      activeTasks.delete(songId);
-    }
-
-    // If compressed URL returned corrupt file or failed, retry with original secureTarget directly
-    let fileInfo = downloadResult?.uri ? await FileSystem.getInfoAsync(downloadResult.uri).catch(() => ({ exists: false, size: 0 })) : { exists: false, size: 0 };
-
-    if (!fileInfo.exists || fileInfo.size < 1000) {
-      if (downloadResult?.uri) {
-        await FileSystem.deleteAsync(downloadResult.uri, { idempotent: true }).catch(() => {});
-      }
-
-      console.log('Retrying download with direct source stream...');
+    if (isYt) {
       try {
-        const fallbackResumable = FileSystem.createDownloadResumable(
-          secureTarget,
+        activeProgress.set(songId, 0.2);
+        notifySubscribers();
+        const res = await FileSystem.downloadAsync(targetUrl, targetFileDest);
+        if (res && res.uri) {
+          downloadResult = res;
+          fileInfo = await FileSystem.getInfoAsync(res.uri).catch(() => ({ exists: false, size: 0 }));
+        }
+      } catch (ytErr) {
+        console.log('YouTube downloadAsync failed, trying fallback stream:', ytErr?.message);
+      }
+      activeProgress.set(songId, 0.95);
+      notifySubscribers();
+    } else {
+      try {
+        const downloadResumable = FileSystem.createDownloadResumable(
+          targetUrl,
           targetFileDest,
           {},
           (downloadProgress) => {
@@ -905,16 +909,35 @@ export const downloadTrack = async (song, options = {}, onProgress = () => {}) =
             notifySubscribers();
           }
         );
-        activeTasks.set(songId, fallbackResumable);
-        downloadResult = await fallbackResumable.downloadAsync();
-        activeTasks.delete(songId);
 
-        if (downloadResult && downloadResult.uri) {
-          fileInfo = await FileSystem.getInfoAsync(downloadResult.uri).catch(() => ({ exists: false, size: 0 }));
-        }
-      } catch (fallbackErr) {
+        activeTasks.set(songId, downloadResumable);
+        downloadResult = await downloadResumable.downloadAsync();
+      } catch (primaryErr) {
+        console.log('Primary compressed download failed, falling back to secureTarget:', primaryErr?.message);
+      } finally {
         activeTasks.delete(songId);
-        throw new Error('Download failed: ' + (fallbackErr?.message || 'Network error'));
+      }
+
+      if (downloadResult?.uri) {
+        fileInfo = await FileSystem.getInfoAsync(downloadResult.uri).catch(() => ({ exists: false, size: 0 }));
+      }
+
+      // If compressed URL returned corrupt file or failed, retry with original secureTarget directly
+      if (!fileInfo.exists || fileInfo.size < 1000) {
+        if (downloadResult?.uri) {
+          await FileSystem.deleteAsync(downloadResult.uri, { idempotent: true }).catch(() => {});
+        }
+
+        console.log('Retrying download with direct source stream...');
+        try {
+          const fallbackRes = await FileSystem.downloadAsync(secureTarget, targetFileDest);
+          if (fallbackRes && fallbackRes.uri) {
+            downloadResult = fallbackRes;
+            fileInfo = await FileSystem.getInfoAsync(fallbackRes.uri).catch(() => ({ exists: false, size: 0 }));
+          }
+        } catch (fallbackErr) {
+          console.log('Fallback download note:', fallbackErr?.message);
+        }
       }
     }
 
@@ -922,7 +945,7 @@ export const downloadTrack = async (song, options = {}, onProgress = () => {}) =
     notifySubscribers();
 
     if (!downloadResult || !downloadResult.uri || !fileInfo.exists || fileInfo.size < 1000) {
-      throw new Error('Downloaded file corrupt or empty.');
+      return { success: false, reason: 'corrupt_file', message: 'Could not download track. Please verify your connection.' };
     }
 
     // 6. Download artwork thumbnail so track looks gorgeous in 100% Airplane Mode
@@ -960,6 +983,9 @@ export const downloadTrack = async (song, options = {}, onProgress = () => {}) =
       quality,
       downloadedAt: new Date().toISOString(),
       isDownloaded: true,
+      isPermanent: true,
+      isStreamingTrack: Boolean(song.isStreamingTrack),
+      youtubeVideoId: song.youtubeVideoId || (songId.startsWith('yt-') ? songId.replace('yt-', '') : undefined),
       isBackend: Boolean(song.isBackend),
     };
 

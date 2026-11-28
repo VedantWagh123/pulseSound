@@ -166,13 +166,17 @@ export const isMockOrLegacySong = (s) => {
 
   const fileStr = typeof file === 'string' ? file : '';
 
-  // Active user-initiated YouTube streaming tracks are ALWAYS playable — NEVER block them!
+  // Active user-initiated YouTube streaming tracks & offline downloaded tracks are ALWAYS playable — NEVER block them!
   if (
     s.isStreamingTrack === true ||
     s.isLiveStream === true ||
+    s.isDownloaded === true ||
+    s.isPermanent === true ||
+    Boolean(s.localUri) ||
     id.startsWith('yt-') ||
     Boolean(s.proxyStreamUrl) ||
-    fileStr.includes('/api/youtube/stream')
+    fileStr.includes('/api/youtube/stream') ||
+    fileStr.startsWith('file:')
   ) {
     return false;
   }

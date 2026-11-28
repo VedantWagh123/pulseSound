@@ -30,6 +30,7 @@ export const PlaylistModal = () => {
     togglePlayPause,
     setIsFullPlayerOpen,
     likedSongIds,
+    allLikedSongs,
     removeSongFromPlaylist,
     deletePlaylist,
     addSongToPlaylist,
@@ -48,7 +49,9 @@ export const PlaylistModal = () => {
   // Get raw songs belonging to this playlist (Strictly filter out unwanted/dead YouTube tracks)
   let rawSongList = [];
   if (isLikedSpecial) {
-    rawSongList = songs.filter((s) => !isMockOrLegacySong(s) && likedSongIds.includes(s.id || s._id));
+    rawSongList = (allLikedSongs && allLikedSongs.length > 0)
+      ? allLikedSongs
+      : songs.filter((s) => !isMockOrLegacySong(s) && likedSongIds.includes(s.id || s._id));
   } else if (Array.isArray(selectedPlaylist.songs) && selectedPlaylist.songs.filter(Boolean).length > 0) {
     const validSongs = selectedPlaylist.songs.filter(Boolean).filter((s) => !isMockOrLegacySong(s));
     if (typeof validSongs[0] === 'object' && (validSongs[0].name || validSongs[0].file)) {

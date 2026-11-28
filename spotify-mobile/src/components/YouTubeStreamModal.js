@@ -37,6 +37,8 @@ export const YouTubeStreamModal = () => {
     downloadSong,
     exportSongToDevice,
     isTrackDownloaded,
+    toggleLikeSong,
+    isSongLiked,
     showInAppToast,
   } = usePlayer();
 
@@ -404,13 +406,38 @@ export const YouTubeStreamModal = () => {
                     >
                       <Ionicons
                         name={isThisSongPlaying ? 'pause' : 'play'}
-                        size={16}
+                        size={15}
                         color={isThisSongPlaying ? '#FFFFFF' : '#090A0F'}
                       />
                       <Text style={[styles.actionBtnPlayText, isThisSongPlaying && { color: '#FFFFFF' }]}>
-                        {isThisSongPlaying ? 'Pause' : isThisSongActive ? 'Resume' : 'Play Now'}
+                        {isThisSongPlaying ? 'Pause' : isThisSongActive ? 'Resume' : 'Play'}
                       </Text>
                     </TouchableOpacity>
+
+                    {/* Like / Wishlist Heart Toggle */}
+                    {(() => {
+                      const resSongId = String(resolvedSong._id || resolvedSong.id);
+                      const isLiked = isSongLiked ? isSongLiked(resSongId) : false;
+                      return (
+                        <TouchableOpacity
+                          onPress={() => toggleLikeSong && toggleLikeSong(resSongId, resolvedSong)}
+                          style={[
+                            styles.actionBtnSecondary,
+                            isLiked && { backgroundColor: 'rgba(236, 72, 153, 0.2)', borderColor: '#EC4899' },
+                          ]}
+                          activeOpacity={0.82}
+                        >
+                          <Ionicons
+                            name={isLiked ? 'heart' : 'heart-outline'}
+                            size={15}
+                            color={isLiked ? '#EC4899' : '#C084FC'}
+                          />
+                          <Text style={[styles.actionBtnSecondaryText, isLiked && { color: '#EC4899' }]}>
+                            {isLiked ? 'Liked' : 'Like'}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })()}
 
                     {/* Save to Playlist */}
                     <TouchableOpacity
@@ -418,7 +445,7 @@ export const YouTubeStreamModal = () => {
                       style={styles.actionBtnSecondary}
                       activeOpacity={0.82}
                     >
-                      <Ionicons name="add-circle-outline" size={16} color="#C084FC" />
+                      <Ionicons name="add-circle-outline" size={15} color="#C084FC" />
                       <Text style={styles.actionBtnSecondaryText}>Save</Text>
                     </TouchableOpacity>
 
@@ -437,7 +464,7 @@ export const YouTubeStreamModal = () => {
                             ? 'checkmark-circle'
                             : 'cloud-download-outline'
                         }
-                        size={16}
+                        size={15}
                         color={
                           isTrackDownloaded && isTrackDownloaded(String(resolvedSong._id || resolvedSong.id))
                             ? '#10B981'
@@ -544,6 +571,19 @@ export const YouTubeStreamModal = () => {
 
                       {/* Row Actions */}
                       <View style={styles.historyRowActions}>
+                        <TouchableOpacity
+                          onPress={() => toggleLikeSong && toggleLikeSong(sId, song)}
+                          style={styles.historyIconBtn}
+                          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                          accessibilityLabel="Like Song"
+                        >
+                          <Ionicons
+                            name={isSongLiked && isSongLiked(sId) ? 'heart' : 'heart-outline'}
+                            size={16}
+                            color={isSongLiked && isSongLiked(sId) ? '#EC4899' : '#94A3B8'}
+                          />
+                        </TouchableOpacity>
+
                         <TouchableOpacity
                           onPress={() => handleAddToPlaylist(song)}
                           style={styles.historyIconBtn}
@@ -819,33 +859,35 @@ const styles = StyleSheet.create({
   },
   actionsGrid: {
     flexDirection: 'row',
-    gap: 8,
+    gap: 6,
     marginTop: 14,
   },
   actionBtnPlay: {
-    flex: 1.2,
+    flex: 1.1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
+    gap: 4,
     backgroundColor: '#FFFFFF',
     borderRadius: 12,
-    paddingVertical: 10,
+    paddingVertical: 9,
+    paddingHorizontal: 4,
   },
   actionBtnPlayText: {
     color: '#090A0F',
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: '800',
   },
   actionBtnSecondary: {
-    flex: 1.4,
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
+    gap: 4,
     backgroundColor: '#1E2540',
     borderRadius: 12,
-    paddingVertical: 10,
+    paddingVertical: 9,
+    paddingHorizontal: 4,
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.08)',
   },

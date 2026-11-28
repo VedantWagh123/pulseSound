@@ -240,7 +240,7 @@ export const SongCard = ({ song, index, onRemove, queue, queueSource }) => {
 
         {/* Global Real-time Like / Heart Button */}
         <TouchableOpacity
-          onPress={() => toggleLikeSong && toggleLikeSong(songId)}
+          onPress={() => toggleLikeSong && toggleLikeSong(songId, song)}
           style={styles.iconBtn}
           hitSlop={{ top: 12, bottom: 12, left: 8, right: 8 }}
           accessibilityLabel="Like Song"
