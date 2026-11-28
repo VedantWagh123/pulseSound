@@ -122,24 +122,46 @@ export const isSystemOverlayRunning = async () => {
 };
 
 /**
- * Update the floating window's track title, artist, and playback animation state
+ * Update the floating window's track title, artist, playback animation, time, and queue count
  */
-export const updateOverlayTrack = (track, isPlaying = false) => {
-  if (Platform.OS !== 'android' || !PulseOverlayModule?.updateTrackInfo) return;
+export const updateOverlayTrack = (
+  track,
+  isPlaying = false,
+  positionMillis = 0,
+  durationMillis = 0,
+  queueCount = 0
+) => {
+  if (Platform.OS !== 'android') return;
 
   try {
     const title = track?.name || track?.title || '';
     const artist = track?.artist || track?.author || '';
     const artworkUrl = track?.image || track?.cover || '';
-    PulseOverlayModule.updateTrackInfo(title, artist, artworkUrl, !!isPlaying);
+
+    const posSec = positionMillis > 0 ? Math.floor(positionMillis / 1000) : 0;
+    const durSec = durationMillis > 0 ? Math.floor(durationMillis / 1000) : 0;
+
+    if (PulseOverlayModule?.updateTrackPlayback) {
+      PulseOverlayModule.updateTrackPlayback(
+        title,
+        artist,
+        artworkUrl,
+        !!isPlaying,
+        posSec,
+        durSec,
+        Number(queueCount) || 0
+      );
+    } else if (PulseOverlayModule?.updateTrackInfo) {
+      PulseOverlayModule.updateTrackInfo(title, artist, artworkUrl, !!isPlaying);
+    }
   } catch (_) {}
 };
 
 /**
  * Initialize event bridge listeners for floating window actions
- * @param {Object} handlers - { onStreamUrl: (url) => void, onPlayPauseToggle: () => void }
+ * @param {Object} handlers - { onStreamUrl: (url) => void, onAddToQueue: (url) => void, onPlayPauseToggle: () => void }
  */
-export const initOverlayBridge = ({ onStreamUrl, onPlayPauseToggle }) => {
+export const initOverlayBridge = ({ onStreamUrl, onAddToQueue, onPlayPauseToggle }) => {
   if (!overlayEventEmitter) return () => {};
 
   const subs = [];
@@ -152,6 +174,16 @@ export const initOverlayBridge = ({ onStreamUrl, onPlayPauseToggle }) => {
       }
     });
     subs.push(subUrl);
+  }
+
+  if (onAddToQueue) {
+    const subQueue = overlayEventEmitter.addListener('onFloatingAddToQueue', (event) => {
+      const url = event?.url;
+      if (url) {
+        onAddToQueue(url);
+      }
+    });
+    subs.push(subQueue);
   }
 
   if (onPlayPauseToggle) {

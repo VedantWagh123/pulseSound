@@ -99,6 +99,33 @@ class PulseOverlayModule(private val reactContext: ReactApplicationContext) :
         }
     }
 
+    @ReactMethod
+    fun updateTrackPlayback(
+        title: String,
+        artist: String,
+        artworkUrl: String,
+        isPlaying: Boolean,
+        positionSec: Double,
+        durationSec: Double,
+        queueCount: Double,
+        promise: Promise
+    ) {
+        try {
+            PulseFloatingOverlayService.updateTrackPlayback(
+                title,
+                artist,
+                artworkUrl,
+                isPlaying,
+                positionSec,
+                durationSec,
+                queueCount.toInt()
+            )
+            promise.resolve(true)
+        } catch (e: Exception) {
+            promise.reject("UPDATE_PLAYBACK_ERROR", e.message)
+        }
+    }
+
     // Native to JS Event Emission
     fun sendStreamUrl(url: String) {
         try {
@@ -108,6 +135,19 @@ class PulseOverlayModule(private val reactContext: ReactApplicationContext) :
             reactContext
                 .getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
                 .emit("onFloatingStreamUrl", params)
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
+    fun sendAddToQueue(url: String) {
+        try {
+            val params = Arguments.createMap().apply {
+                putString("url", url)
+            }
+            reactContext
+                .getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
+                .emit("onFloatingAddToQueue", params)
         } catch (e: Exception) {
             e.printStackTrace()
         }

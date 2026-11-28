@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useRef, useEffect } from 'react';
-import { View, Text, StyleSheet, ScrollView, RefreshControl, TouchableOpacity, Image, Animated, Easing } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, RefreshControl, TouchableOpacity, Image, Animated, Easing, Alert } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { Header } from '../components/Header';
@@ -7,6 +7,13 @@ import { AlbumCard } from '../components/AlbumCard';
 import { SongCard } from '../components/SongCard';
 import { usePlayer } from '../context/PlayerContext';
 import { isMockOrLegacySong } from '../config/api';
+import {
+  canDrawOverlays,
+  requestOverlayPermission,
+  startSystemOverlay,
+  stopSystemOverlay,
+  isSystemOverlayRunning,
+} from '../services/OverlayManager';
 
 // =========================================================================
 // Smooth Right-to-Left Marquee Playlist Title Component
@@ -132,8 +139,60 @@ export const HomeView = () => {
     offlineMode,
     setOfflineMode,
     offlineSongs,
+    showInAppToast,
+    openYouTubeImporter,
   } = usePlayer();
   const [filter, setFilter] = useState('All');
+  const [isOverlayActive, setIsOverlayActive] = useState(false);
+
+  useEffect(() => {
+    let mounted = true;
+    isSystemOverlayRunning().then((active) => {
+      if (mounted) setIsOverlayActive(active);
+    });
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  const handleToggleFloatingStreamer = async () => {
+    if (isOverlayActive) {
+      await stopSystemOverlay();
+      setIsOverlayActive(false);
+      if (showInAppToast) {
+        showInAppToast('Floating window disabled', 'info');
+      }
+    } else {
+      const hasPerm = await canDrawOverlays();
+      if (!hasPerm) {
+        Alert.alert(
+          'Display Over Other Apps Permission',
+          'To show the floating window over YouTube, WhatsApp, and other apps, please enable "Display over other apps" in Android settings.',
+          [
+            { text: 'Cancel', style: 'cancel' },
+            {
+              text: 'Open Settings',
+              onPress: async () => {
+                await requestOverlayPermission();
+              },
+            },
+          ]
+        );
+        return;
+      }
+      const res = await startSystemOverlay();
+      if (res && res.success) {
+        setIsOverlayActive(true);
+        if (showInAppToast) {
+          showInAppToast('Floating window active on your screen! ✨', 'success');
+        }
+      } else if (res && res.reason === 'permission_required') {
+        await requestOverlayPermission();
+      } else if (res && res.message && showInAppToast) {
+        showInAppToast(res.message, 'info');
+      }
+    }
+  };
 
   // Source list of songs: Strictly suggest ONLY offline songs when Offline Mode is ON, filtering any legacy mock tracks
   const activeSongsSource = (offlineMode ? (offlineSongs || []) : (songs || [])).filter(
@@ -203,6 +262,47 @@ export const HomeView = () => {
         }
       >
         <Header onFilterChange={setFilter} />
+
+        {/* Floating Streamer Quick Launch Shortcut */}
+        <TouchableOpacity
+          style={styles.floatingStreamerBar}
+          activeOpacity={0.82}
+          onPress={handleToggleFloatingStreamer}
+        >
+          <LinearGradient
+            colors={
+              isOverlayActive
+                ? ['rgba(147, 51, 234, 0.22)', 'rgba(59, 130, 246, 0.22)']
+                : ['rgba(30, 32, 52, 0.65)', 'rgba(23, 24, 39, 0.65)']
+            }
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 0 }}
+            style={[styles.floatingStreamerGrad, isOverlayActive && styles.floatingStreamerGradActive]}
+          >
+            <View style={styles.floatingStreamerLeft}>
+              <View style={[styles.floatingStreamerIcon, isOverlayActive && styles.floatingStreamerIconActive]}>
+                <Ionicons name="copy-outline" size={15} color={isOverlayActive ? '#C084FC' : '#94A3B8'} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                  <Text style={styles.floatingStreamerTitle}>Floating Stream Window</Text>
+                  {isOverlayActive && <View style={styles.floatingStreamerDot} />}
+                </View>
+                <Text style={styles.floatingStreamerSub}>
+                  {isOverlayActive
+                    ? 'Bubble active outside app • Tap to turn off'
+                    : 'Stream in small corner circle outside app'}
+                </Text>
+              </View>
+            </View>
+
+            <View style={[styles.floatingStreamerPill, isOverlayActive && styles.floatingStreamerPillActive]}>
+              <Text style={[styles.floatingStreamerPillText, isOverlayActive && styles.floatingStreamerPillTextActive]}>
+                {isOverlayActive ? 'ACTIVE' : 'ENABLE'}
+              </Text>
+            </View>
+          </LinearGradient>
+        </TouchableOpacity>
 
         {/* Offline Mode Active Quick Status Banner */}
         {offlineMode && (
@@ -590,5 +690,75 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '500',
     textAlign: 'center',
+  },
+  floatingStreamerBar: {
+    marginHorizontal: 18,
+    marginTop: 10,
+    marginBottom: 4,
+    borderRadius: 14,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+  },
+  floatingStreamerGrad: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 10,
+    paddingHorizontal: 14,
+  },
+  floatingStreamerGradActive: {
+    borderColor: 'rgba(168, 85, 247, 0.35)',
+  },
+  floatingStreamerLeft: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  floatingStreamerIcon: {
+    width: 32,
+    height: 32,
+    borderRadius: 10,
+    backgroundColor: 'rgba(255, 255, 255, 0.06)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  floatingStreamerIconActive: {
+    backgroundColor: 'rgba(168, 85, 247, 0.2)',
+  },
+  floatingStreamerTitle: {
+    color: '#F8FAFC',
+    fontSize: 12.5,
+    fontWeight: '700',
+  },
+  floatingStreamerDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: '#34D399',
+  },
+  floatingStreamerSub: {
+    color: '#94A3B8',
+    fontSize: 10.5,
+    marginTop: 1,
+  },
+  floatingStreamerPill: {
+    paddingVertical: 5,
+    paddingHorizontal: 10,
+    borderRadius: 16,
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+  },
+  floatingStreamerPillActive: {
+    backgroundColor: '#9333EA',
+  },
+  floatingStreamerPillText: {
+    color: '#94A3B8',
+    fontSize: 9.5,
+    fontWeight: '800',
+    letterSpacing: 0.5,
+  },
+  floatingStreamerPillTextActive: {
+    color: '#FFFFFF',
   },
 });

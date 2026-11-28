@@ -33,6 +33,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.app.NotificationCompat
 import kotlin.math.abs
+import kotlin.math.sqrt
 
 class PulseFloatingOverlayService : Service() {
 
@@ -42,20 +43,67 @@ class PulseFloatingOverlayService : Service() {
     private var expandedCard: LinearLayout? = null
     private var layoutParams: WindowManager.LayoutParams? = null
 
+    // Dustbin (Trash Target) References
+    private var trashContainer: FrameLayout? = null
+    private var trashLayoutParams: WindowManager.LayoutParams? = null
+    private var trashIconView: TextView? = null
+    private var isHoveringTrash = false
+
     // UI References
     private var urlEditText: EditText? = null
     private var statusTextView: TextView? = null
     private var songTitleTextView: TextView? = null
     private var songArtistTextView: TextView? = null
+    private var songTimeTextView: TextView? = null
     private var playPauseBtn: TextView? = null
-    private var pulseAnimator: ObjectAnimator? = null
+    private var queueCountBadge: TextView? = null
+    private var streamBtn: TextView? = null
+    private var singleTabBtn: TextView? = null
+    private var queueTabBtn: TextView? = null
 
+    // Visualizer Bars
+    private var waveBar1: View? = null
+    private var waveBar2: View? = null
+    private var waveBar3: View? = null
+    private var waveBar4: View? = null
+    private var waveAnimator: ValueAnimator? = null
+    private var bubblePulseAnimator: ObjectAnimator? = null
+
+    // Dimensions & State
     private var screenWidth = 0
     private var screenHeight = 0
     private var density = 1f
     private var bubbleSize = 0
+    private var trashSize = 0
     private var isExpanded = false
     private var isCurrentlyPlaying = false
+    private var isQueueMode = false
+
+    // Playback Timing State
+    private var currentPositionSec = 0
+    private var totalDurationSec = 0
+    private var localQueueCount = 0
+
+    // Handlers
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val idleFadeRunnable = Runnable {
+        if (!isExpanded && bubbleContainer != null) {
+            bubbleContainer?.animate()?.alpha(0.35f)?.setDuration(400)?.start()
+        }
+    }
+
+    private val playbackTickRunnable = object : Runnable {
+        override fun run() {
+            if (isCurrentlyPlaying) {
+                currentPositionSec += 1
+                if (totalDurationSec > 0 && currentPositionSec > totalDurationSec) {
+                    currentPositionSec = totalDurationSec
+                }
+                updateTimeDisplay()
+                mainHandler.postDelayed(this, 1000)
+            }
+        }
+    }
 
     companion object {
         const val CHANNEL_ID = "pulse_floating_streamer_channel"
@@ -65,7 +113,21 @@ class PulseFloatingOverlayService : Service() {
 
         fun updateTrackInfo(title: String, artist: String, artworkUrl: String, isPlaying: Boolean) {
             Handler(Looper.getMainLooper()).post {
-                activeInstance?.applyTrackUpdate(title, artist, artworkUrl, isPlaying)
+                activeInstance?.applyTrackUpdate(title, artist, artworkUrl, isPlaying, -1.0, -1.0, -1)
+            }
+        }
+
+        fun updateTrackPlayback(
+            title: String,
+            artist: String,
+            artworkUrl: String,
+            isPlaying: Boolean,
+            positionSec: Double,
+            durationSec: Double,
+            queueCount: Int
+        ) {
+            Handler(Looper.getMainLooper()).post {
+                activeInstance?.applyTrackUpdate(title, artist, artworkUrl, isPlaying, positionSec, durationSec, queueCount)
             }
         }
     }
@@ -78,6 +140,8 @@ class PulseFloatingOverlayService : Service() {
         activeInstance = this
         startForegroundServiceNotification()
         createFloatingWindow()
+        createTrashTargetView()
+        resetIdleTimer()
     }
 
     private fun startForegroundServiceNotification() {
@@ -126,7 +190,7 @@ class PulseFloatingOverlayService : Service() {
         screenWidth = displayMetrics.widthPixels
         screenHeight = displayMetrics.heightPixels
         density = displayMetrics.density
-        bubbleSize = (58 * density).toInt()
+        bubbleSize = (60 * density).toInt()
 
         val layoutType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
@@ -145,7 +209,7 @@ class PulseFloatingOverlayService : Service() {
         ).apply {
             gravity = Gravity.TOP or Gravity.START
             x = screenWidth - bubbleSize - (16 * density).toInt()
-            y = (screenHeight * 0.32).toInt()
+            y = (screenHeight * 0.30).toInt()
         }
 
         rootView = FrameLayout(this)
@@ -166,26 +230,78 @@ class PulseFloatingOverlayService : Service() {
         }
     }
 
+    private fun createTrashTargetView() {
+        trashSize = (72 * density).toInt()
+
+        val layoutType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        } else {
+            @Suppress("DEPRECATION")
+            WindowManager.LayoutParams.TYPE_PHONE
+        }
+
+        trashLayoutParams = WindowManager.LayoutParams(
+            trashSize,
+            trashSize,
+            layoutType,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            y = (45 * density).toInt()
+        }
+
+        trashContainer = FrameLayout(this).apply {
+            visibility = View.GONE
+            elevation = (30 * density)
+
+            val bg = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.parseColor("#DC2626")) // Rich Red
+                setStroke((2 * density).toInt(), Color.WHITE)
+            }
+            background = bg
+
+            trashIconView = TextView(context).apply {
+                text = "🗑️"
+                textSize = 24f
+                gravity = Gravity.CENTER
+                layoutParams = FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT
+                )
+            }
+            addView(trashIconView)
+        }
+
+        try {
+            windowManager?.addView(trashContainer, trashLayoutParams)
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
     private fun buildBubbleView() {
         bubbleContainer = FrameLayout(this).apply {
             val params = FrameLayout.LayoutParams(bubbleSize, bubbleSize)
             layoutParams = params
-            alpha = 0.75f
-            elevation = (12 * density)
+            alpha = 0.90f
+            elevation = (16 * density)
 
             val bg = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
                 colors = intArrayOf(
-                    Color.parseColor("#151628"),
-                    Color.parseColor("#090A13")
+                    Color.parseColor("#17182B"),
+                    Color.parseColor("#090A14")
                 )
                 gradientType = GradientDrawable.RADIAL_GRADIENT
-                gradientRadius = bubbleSize * 0.8f
-                setStroke((2.2f * density).toInt(), Color.parseColor("#9333EA"))
+                gradientRadius = bubbleSize * 0.85f
+                setStroke((2.5f * density).toInt(), Color.parseColor("#9333EA"))
             }
             background = bg
 
-            // Inner Music Icon
+            // Inner Music Play Icon
             val iconView = ImageView(context).apply {
                 setImageResource(android.R.drawable.ic_media_play)
                 setColorFilter(Color.parseColor("#C084FC"))
@@ -211,9 +327,9 @@ class PulseFloatingOverlayService : Service() {
             val pad = (16 * density).toInt()
             setPadding(pad, pad, pad, pad)
             visibility = View.GONE
-            elevation = (24 * density)
+            elevation = (28 * density)
 
-            // Aesthetic Dark Glassmorphic Background
+            // Aesthetic Dark Glassmorphic Card Background
             val cardBg = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = 20 * density
@@ -224,7 +340,7 @@ class PulseFloatingOverlayService : Service() {
             layoutParams = FrameLayout.LayoutParams(cardWidth, FrameLayout.LayoutParams.WRAP_CONTENT)
         }
 
-        // 1. Header Row
+        // 1. Header Row (Tap to open main app!)
         val headerRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -232,6 +348,8 @@ class PulseFloatingOverlayService : Service() {
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             )
+            // Tapping header directs user to the Pulse Sound main application
+            setOnClickListener { launchMainApplication() }
         }
 
         val glowDot = View(this).apply {
@@ -247,7 +365,7 @@ class PulseFloatingOverlayService : Service() {
         headerRow.addView(glowDot)
 
         val titleView = TextView(this).apply {
-            text = "PULSE STREAMER"
+            text = "PULSE STREAMER ↗"
             setTextColor(Color.parseColor("#F1F5F9"))
             textSize = 13f
             typeface = Typeface.DEFAULT_BOLD
@@ -291,7 +409,59 @@ class PulseFloatingOverlayService : Service() {
 
         expandedCard?.addView(headerRow)
 
-        // 2. Input Row (EditText + Paste Button)
+        // 2. Mode Tabs Switcher (Single Play vs Add to Queue)
+        val modeTabsRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = (12 * density).toInt()
+            }
+        }
+
+        singleTabBtn = TextView(this).apply {
+            text = "▶ Instant Play"
+            textSize = 11f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            val pY = (6 * density).toInt()
+            setPadding(0, pY, 0, pY)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = (4 * density).toInt()
+            }
+            background = GradientDrawable().apply {
+                cornerRadius = 10 * density
+                setColor(Color.parseColor("#8B5CF6"))
+            }
+            setOnClickListener { selectMode(false) }
+        }
+        modeTabsRow.addView(singleTabBtn)
+
+        queueTabBtn = TextView(this).apply {
+            text = "📋 Queue Sequence"
+            textSize = 11f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.parseColor("#94A3B8"))
+            gravity = Gravity.CENTER
+            val pY = (6 * density).toInt()
+            setPadding(0, pY, 0, pY)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginStart = (4 * density).toInt()
+            }
+            background = GradientDrawable().apply {
+                cornerRadius = 10 * density
+                setColor(Color.parseColor("#1E2033"))
+            }
+            setOnClickListener { selectMode(true) }
+        }
+        modeTabsRow.addView(queueTabBtn)
+
+        expandedCard?.addView(modeTabsRow)
+
+        // 3. Input Row (EditText + Paste Button)
         val inputContainer = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -301,7 +471,7 @@ class PulseFloatingOverlayService : Service() {
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
-                topMargin = (12 * density).toInt()
+                topMargin = (10 * density).toInt()
             }
             background = GradientDrawable().apply {
                 cornerRadius = 12 * density
@@ -341,8 +511,8 @@ class PulseFloatingOverlayService : Service() {
 
         expandedCard?.addView(inputContainer)
 
-        // 3. Instant Stream & Play Button
-        val streamBtn = TextView(this).apply {
+        // 4. Instant Action Button (Play or Add to Queue)
+        streamBtn = TextView(this).apply {
             text = "⚡ Stream & Play Instantly"
             setTextColor(Color.WHITE)
             textSize = 13f
@@ -368,7 +538,7 @@ class PulseFloatingOverlayService : Service() {
         }
         expandedCard?.addView(streamBtn)
 
-        // 4. Status Indicator
+        // 5. Status Text
         statusTextView = TextView(this).apply {
             text = "Ready to stream"
             setTextColor(Color.parseColor("#38BDF8"))
@@ -384,21 +554,37 @@ class PulseFloatingOverlayService : Service() {
         }
         expandedCard?.addView(statusTextView)
 
-        // 5. Divider
+        // 6. Divider
         val divider = View(this).apply {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 (1 * density).toInt()
             ).apply {
-                topMargin = (12 * density).toInt()
+                topMargin = (10 * density).toInt()
                 bottomMargin = (10 * density).toInt()
             }
             setBackgroundColor(Color.parseColor("#23253A"))
         }
         expandedCard?.addView(divider)
 
-        // 6. Now Playing Row
-        val nowPlayingRow = LinearLayout(this).apply {
+        // 7. Now Playing & Live Timeline Card
+        val nowPlayingCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            val padInner = (10 * density).toInt()
+            setPadding(padInner, padInner, padInner, padInner)
+            background = GradientDrawable().apply {
+                cornerRadius = 12 * density
+                setColor(Color.parseColor("#181928"))
+                setStroke((1 * density).toInt(), Color.parseColor("#2A2D44"))
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        }
+
+        // Row A: Art Box + Song Metadata + Play/Pause Button
+        val metaRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             layoutParams = LinearLayout.LayoutParams(
@@ -407,22 +593,29 @@ class PulseFloatingOverlayService : Service() {
             )
         }
 
-        val artIconBox = FrameLayout(this).apply {
-            val bSize = (36 * density).toInt()
+        // Live Visualizer Waveform Container
+        val visualizerBox = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            val bSize = (38 * density).toInt()
             layoutParams = LinearLayout.LayoutParams(bSize, bSize)
             background = GradientDrawable().apply {
-                cornerRadius = 8 * density
-                setColor(Color.parseColor("#1F2133"))
+                cornerRadius = 10 * density
+                setColor(Color.parseColor("#23253B"))
             }
-            val miniIcon = ImageView(context).apply {
-                setImageResource(android.R.drawable.ic_media_play)
-                setColorFilter(Color.parseColor("#C084FC"))
-                val padI = (8 * density).toInt()
-                setPadding(padI, padI, padI, padI)
-            }
-            addView(miniIcon)
+            val padV = (6 * density).toInt()
+            setPadding(padV, padV, padV, padV)
         }
-        nowPlayingRow.addView(artIconBox)
+
+        waveBar1 = createWaveBar()
+        waveBar2 = createWaveBar()
+        waveBar3 = createWaveBar()
+        waveBar4 = createWaveBar()
+        visualizerBox.addView(waveBar1)
+        visualizerBox.addView(waveBar2)
+        visualizerBox.addView(waveBar3)
+        visualizerBox.addView(waveBar4)
+        metaRow.addView(visualizerBox)
 
         val metaCol = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -435,7 +628,7 @@ class PulseFloatingOverlayService : Service() {
         songTitleTextView = TextView(this).apply {
             text = "No track playing"
             setTextColor(Color.parseColor("#F1F5F9"))
-            textSize = 12f
+            textSize = 12.5f
             typeface = Typeface.DEFAULT_BOLD
             setSingleLine(true)
             ellipsize = TextUtils.TruncateAt.END
@@ -445,21 +638,21 @@ class PulseFloatingOverlayService : Service() {
         songArtistTextView = TextView(this).apply {
             text = "Paste link to stream outside the app"
             setTextColor(Color.parseColor("#94A3B8"))
-            textSize = 10f
+            textSize = 10.5f
             setSingleLine(true)
             ellipsize = TextUtils.TruncateAt.END
         }
         metaCol.addView(songArtistTextView)
 
-        nowPlayingRow.addView(metaCol)
+        metaRow.addView(metaCol)
 
         playPauseBtn = TextView(this).apply {
             text = "▶"
             setTextColor(Color.WHITE)
-            textSize = 13f
+            textSize = 14f
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
-            val btnSize = (34 * density).toInt()
+            val btnSize = (36 * density).toInt()
             layoutParams = LinearLayout.LayoutParams(btnSize, btnSize)
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
@@ -469,21 +662,141 @@ class PulseFloatingOverlayService : Service() {
                 PulseOverlayModule.instance?.sendPlayPauseToggle()
             }
         }
-        nowPlayingRow.addView(playPauseBtn)
+        metaRow.addView(playPauseBtn)
 
-        expandedCard?.addView(nowPlayingRow)
+        nowPlayingCard.addView(metaRow)
+
+        // Row B: Live Time Elapsed & Duration (mm:ss / mm:ss) + Queue Badge
+        val timeRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = (8 * density).toInt()
+            }
+        }
+
+        songTimeTextView = TextView(this).apply {
+            text = "00:00 / 00:00"
+            setTextColor(Color.parseColor("#38BDF8"))
+            textSize = 10.5f
+            typeface = Typeface.MONOSPACE
+            val pX = (8 * density).toInt()
+            val pY = (3 * density).toInt()
+            setPadding(pX, pY, pX, pY)
+            background = GradientDrawable().apply {
+                cornerRadius = 8 * density
+                setColor(Color.parseColor("#1E293B"))
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        }
+        timeRow.addView(songTimeTextView)
+
+        val spacer = View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(0, 0, 1f)
+        }
+        timeRow.addView(spacer)
+
+        queueCountBadge = TextView(this).apply {
+            text = "Queue: 0"
+            setTextColor(Color.parseColor("#C084FC"))
+            textSize = 10f
+            typeface = Typeface.DEFAULT_BOLD
+            visibility = View.GONE
+            val pX = (8 * density).toInt()
+            val pY = (3 * density).toInt()
+            setPadding(pX, pY, pX, pY)
+            background = GradientDrawable().apply {
+                cornerRadius = 8 * density
+                setColor(Color.parseColor("#2A1D38"))
+            }
+        }
+        timeRow.addView(queueCountBadge)
+
+        nowPlayingCard.addView(timeRow)
+
+        expandedCard?.addView(nowPlayingCard)
 
         rootView?.addView(expandedCard)
     }
 
+    private fun createWaveBar(): View {
+        return View(this).apply {
+            val barWidth = (3 * density).toInt()
+            val initialHeight = (6 * density).toInt()
+            layoutParams = LinearLayout.LayoutParams(barWidth, initialHeight).apply {
+                marginStart = (2 * density).toInt()
+                marginEnd = (2 * density).toInt()
+            }
+            background = GradientDrawable().apply {
+                cornerRadius = 2 * density
+                setColor(Color.parseColor("#A855F7"))
+            }
+        }
+    }
+
+    private fun selectMode(queueMode: Boolean) {
+        isQueueMode = queueMode
+        if (queueMode) {
+            queueTabBtn?.apply {
+                setTextColor(Color.WHITE)
+                background = GradientDrawable().apply {
+                    cornerRadius = 10 * density
+                    setColor(Color.parseColor("#38BDF8"))
+                }
+            }
+            singleTabBtn?.apply {
+                setTextColor(Color.parseColor("#94A3B8"))
+                background = GradientDrawable().apply {
+                    cornerRadius = 10 * density
+                    setColor(Color.parseColor("#1E2033"))
+                }
+            }
+            streamBtn?.text = "📋 Add to Sequence Queue"
+        } else {
+            singleTabBtn?.apply {
+                setTextColor(Color.WHITE)
+                background = GradientDrawable().apply {
+                    cornerRadius = 10 * density
+                    setColor(Color.parseColor("#8B5CF6"))
+                }
+            }
+            queueTabBtn?.apply {
+                setTextColor(Color.parseColor("#94A3B8"))
+                background = GradientDrawable().apply {
+                    cornerRadius = 10 * density
+                    setColor(Color.parseColor("#1E2033"))
+                }
+            }
+            streamBtn?.text = "⚡ Stream & Play Instantly"
+        }
+    }
+
+    private fun launchMainApplication() {
+        val intent = packageManager.getLaunchIntentForPackage(packageName)?.apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra("OPEN_STREAM_MODAL", true)
+        }
+        if (intent != null) {
+            startActivity(intent)
+            collapseToBubble()
+        }
+    }
+
     private fun setupWindowTouchListeners() {
-        // Dragging & Tapping the Bubble
+        // Dragging & Tapping the Bubble + Flexible Placement + Bottom Dustbin Target
         bubbleContainer?.setOnTouchListener(object : View.OnTouchListener {
             private var initialX = 0
             private var initialY = 0
             private var initialTouchX = 0f
             private var initialTouchY = 0f
             private var touchStartTime = 0L
+            private var isDragging = false
 
             override fun onTouch(v: View?, event: MotionEvent?): Boolean {
                 if (event == null || layoutParams == null) return false
@@ -495,39 +808,68 @@ class PulseFloatingOverlayService : Service() {
                         initialTouchX = event.rawX
                         initialTouchY = event.rawY
                         touchStartTime = System.currentTimeMillis()
-                        bubbleContainer?.alpha = 1.0f
+                        isDragging = false
+
+                        // Reset transparency to full on touch
+                        bubbleContainer?.animate()?.alpha(1.0f)?.setDuration(150)?.start()
+                        mainHandler.removeCallbacks(idleFadeRunnable)
+
+                        // Show dustbin target at bottom
+                        showTrashTarget()
                         return true
                     }
 
                     MotionEvent.ACTION_MOVE -> {
-                        layoutParams!!.x = initialX + (event.rawX - initialTouchX).toInt()
-                        layoutParams!!.y = initialY + (event.rawY - initialTouchY).toInt()
+                        val deltaX = event.rawX - initialTouchX
+                        val deltaY = event.rawY - initialTouchY
+
+                        if (abs(deltaX) > 8 || abs(deltaY) > 8) {
+                            isDragging = true
+                        }
+
+                        layoutParams!!.x = initialX + deltaX.toInt()
+                        layoutParams!!.y = initialY + deltaY.toInt()
                         windowManager?.updateViewLayout(rootView, layoutParams)
+
+                        // Check hover on bottom trash target
+                        checkTrashHover(event.rawX, event.rawY)
                         return true
                     }
 
                     MotionEvent.ACTION_UP -> {
+                        hideTrashTarget()
                         val deltaX = abs(event.rawX - initialTouchX)
                         val deltaY = abs(event.rawY - initialTouchY)
                         val touchDuration = System.currentTimeMillis() - touchStartTime
 
-                        bubbleContainer?.alpha = 0.75f
+                        // 1. Dropped into Trash Bin -> Permanently close service
+                        if (isHoveringTrash) {
+                            stopSelf()
+                            return true
+                        }
 
-                        // Short Tap -> Expand to Glassmorphic Window
-                        if (deltaX < 14 && deltaY < 14 && touchDuration < 280) {
+                        // 2. Short Tap -> Expand to Glassmorphic Window
+                        if (!isDragging && deltaX < 14 && deltaY < 14 && touchDuration < 280) {
                             expandToWindow()
                             return true
                         }
 
-                        // Magnetic Edge Snap (Left or Right)
+                        // 3. Flexible Smooth Placement: Keep within screen bounds; user can position it anywhere!
                         val currentX = layoutParams!!.x
-                        val midScreen = screenWidth / 2
-                        layoutParams!!.x = if (currentX + bubbleSize / 2 < midScreen) {
-                            (12 * density).toInt() // Snap Left
-                        } else {
-                            screenWidth - bubbleSize - (12 * density).toInt() // Snap Right
-                        }
+                        val currentY = layoutParams!!.y
+
+                        val minX = (10 * density).toInt()
+                        val maxX = screenWidth - bubbleSize - (10 * density).toInt()
+                        val minY = (25 * density).toInt()
+                        val maxY = screenHeight - bubbleSize - (35 * density).toInt()
+
+                        layoutParams!!.x = currentX.coerceIn(minX, maxX)
+                        layoutParams!!.y = currentY.coerceIn(minY, maxY)
+
                         windowManager?.updateViewLayout(rootView, layoutParams)
+
+                        // Re-arm idle fade to high transparency after 2.5s
+                        resetIdleTimer()
                         return true
                     }
                 }
@@ -546,14 +888,74 @@ class PulseFloatingOverlayService : Service() {
         }
     }
 
+    private fun showTrashTarget() {
+        trashContainer?.apply {
+            scaleX = 0.8f
+            scaleY = 0.8f
+            alpha = 0f
+            visibility = View.VISIBLE
+            animate()
+                .scaleX(1.0f)
+                .scaleY(1.0f)
+                .alpha(1.0f)
+                .setDuration(200)
+                .start()
+        }
+    }
+
+    private fun hideTrashTarget() {
+        trashContainer?.apply {
+            animate()
+                .scaleX(0.8f)
+                .scaleY(0.8f)
+                .alpha(0f)
+                .setDuration(180)
+                .withEndAction {
+                    visibility = View.GONE
+                }
+                .start()
+        }
+        isHoveringTrash = false
+    }
+
+    private fun checkTrashHover(rawX: Float, rawY: Float) {
+        val trashCenterX = screenWidth / 2f
+        val trashCenterY = screenHeight - (45 * density) - (trashSize / 2f)
+
+        val distX = rawX - trashCenterX
+        val distY = rawY - trashCenterY
+        val distance = sqrt((distX * distX + distY * distY).toDouble())
+
+        if (distance < (trashSize * 1.15)) {
+            if (!isHoveringTrash) {
+                isHoveringTrash = true
+                trashContainer?.animate()?.scaleX(1.25f)?.scaleY(1.25f)?.setDuration(120)?.start()
+                (trashContainer?.background as? GradientDrawable)?.setColor(Color.parseColor("#EF4444"))
+                trashIconView?.text = "💥"
+            }
+        } else {
+            if (isHoveringTrash) {
+                isHoveringTrash = false
+                trashContainer?.animate()?.scaleX(1.0f)?.scaleY(1.0f)?.setDuration(120)?.start()
+                (trashContainer?.background as? GradientDrawable)?.setColor(Color.parseColor("#DC2626"))
+                trashIconView?.text = "🗑️"
+            }
+        }
+    }
+
+    private fun resetIdleTimer() {
+        mainHandler.removeCallbacks(idleFadeRunnable)
+        mainHandler.postDelayed(idleFadeRunnable, 2500)
+    }
+
     private fun expandToWindow() {
         isExpanded = true
+        mainHandler.removeCallbacks(idleFadeRunnable)
         bubbleContainer?.visibility = View.GONE
         expandedCard?.visibility = View.VISIBLE
 
         val cardWidth = (320 * density).toInt()
 
-        // Center card horizontally on screen with safe bounds
         layoutParams?.apply {
             width = cardWidth
             height = WindowManager.LayoutParams.WRAP_CONTENT
@@ -571,22 +973,23 @@ class PulseFloatingOverlayService : Service() {
         isExpanded = false
         expandedCard?.visibility = View.GONE
         bubbleContainer?.visibility = View.VISIBLE
+        bubbleContainer?.alpha = 0.90f
 
-        val midScreen = screenWidth / 2
-        val snapX = if ((layoutParams?.x ?: 0) + bubbleSize / 2 < midScreen) {
-            (12 * density).toInt()
-        } else {
-            screenWidth - bubbleSize - (12 * density).toInt()
-        }
+        val minX = (10 * density).toInt()
+        val maxX = screenWidth - bubbleSize - (10 * density).toInt()
+        val currentX = (layoutParams?.x ?: minX).coerceIn(minX, maxX)
 
         layoutParams?.apply {
             width = bubbleSize
             height = bubbleSize
             flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                     WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
-            x = snapX
+            x = currentX
         }
         windowManager?.updateViewLayout(rootView, layoutParams)
+
+        // Fade after 2.5s
+        resetIdleTimer()
     }
 
     private fun handleClipboardPaste() {
@@ -630,17 +1033,21 @@ class PulseFloatingOverlayService : Service() {
         }
 
         val targetUrl = urlEditText?.text?.toString()?.trim() ?: return
-        showStatus("Resolving stream & playing... 🎶", Color.parseColor("#A855F7"))
 
-        // Send URL to React Native audio engine
-        PulseOverlayModule.instance?.sendStreamUrl(targetUrl)
-
-        // Smoothly collapse back to docked bubble after 1.2s so user can enjoy music while using other apps!
-        Handler(Looper.getMainLooper()).postDelayed({
-            if (isExpanded) {
-                collapseToBubble()
-            }
-        }, 1200)
+        if (isQueueMode) {
+            showStatus("Adding to sequence queue... 📋", Color.parseColor("#38BDF8"))
+            PulseOverlayModule.instance?.sendAddToQueue(targetUrl)
+            urlEditText?.setText("")
+        } else {
+            showStatus("Resolving stream & playing... 🎶", Color.parseColor("#A855F7"))
+            PulseOverlayModule.instance?.sendStreamUrl(targetUrl)
+            // Smoothly collapse after 1.2s so user can view other apps while audio starts
+            mainHandler.postDelayed({
+                if (isExpanded) {
+                    collapseToBubble()
+                }
+            }, 1200)
+        }
     }
 
     private fun showStatus(msg: String, color: Int) {
@@ -651,37 +1058,122 @@ class PulseFloatingOverlayService : Service() {
         }
     }
 
-    fun applyTrackUpdate(title: String, artist: String, artworkUrl: String, isPlaying: Boolean) {
+    fun applyTrackUpdate(
+        title: String,
+        artist: String,
+        artworkUrl: String,
+        isPlaying: Boolean,
+        positionSec: Double,
+        durationSec: Double,
+        queueCount: Int
+    ) {
         isCurrentlyPlaying = isPlaying
         songTitleTextView?.text = if (title.isNotEmpty()) title else "Pulse Streamer"
         songArtistTextView?.text = if (artist.isNotEmpty()) artist else "Streaming audio"
         playPauseBtn?.text = if (isPlaying) "⏸" else "▶"
+        (playPauseBtn?.background as? GradientDrawable)?.setColor(
+            if (isPlaying) Color.parseColor("#10B981") else Color.parseColor("#8B5CF6")
+        )
+
+        if (positionSec >= 0) {
+            currentPositionSec = positionSec.toInt()
+        }
+        if (durationSec >= 0) {
+            totalDurationSec = durationSec.toInt()
+        }
+        updateTimeDisplay()
+
+        if (queueCount >= 0) {
+            localQueueCount = queueCount
+            queueCountBadge?.apply {
+                text = "Queue: $queueCount"
+                visibility = if (queueCount > 0) View.VISIBLE else View.GONE
+            }
+        }
 
         if (isPlaying) {
+            startVisualizerAnimation()
             startPulseAnimation()
-            showStatus("Playing: $title", Color.parseColor("#38BDF8"))
+            showStatus("Now Playing: $title 🎶", Color.parseColor("#38BDF8"))
+            mainHandler.removeCallbacks(playbackTickRunnable)
+            mainHandler.post(playbackTickRunnable)
         } else {
+            stopVisualizerAnimation()
             stopPulseAnimation()
+            mainHandler.removeCallbacks(playbackTickRunnable)
         }
     }
 
+    private fun updateTimeDisplay() {
+        val curStr = formatSeconds(currentPositionSec)
+        val durStr = if (totalDurationSec > 0) formatSeconds(totalDurationSec) else "--:--"
+        songTimeTextView?.text = "$curStr / $durStr"
+    }
+
+    private fun formatSeconds(sec: Int): String {
+        val m = sec / 60
+        val s = sec % 60
+        return String.format("%02d:%02d", m, s)
+    }
+
+    private fun startVisualizerAnimation() {
+        if (waveAnimator == null) {
+            waveAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+                duration = 450
+                repeatCount = ValueAnimator.INFINITE
+                repeatMode = ValueAnimator.REVERSE
+                addUpdateListener { anim ->
+                    val fraction = anim.animatedFraction
+                    val maxH = (22 * density)
+                    val minH = (6 * density)
+
+                    waveBar1?.layoutParams?.height = (minH + (maxH - minH) * fraction).toInt()
+                    waveBar2?.layoutParams?.height = (minH + (maxH - minH) * (1f - fraction)).toInt()
+                    waveBar3?.layoutParams?.height = (minH + (maxH - minH) * (fraction * 0.8f)).toInt()
+                    waveBar4?.layoutParams?.height = (minH + (maxH - minH) * ((1f - fraction) * 0.9f)).toInt()
+
+                    waveBar1?.requestLayout()
+                    waveBar2?.requestLayout()
+                    waveBar3?.requestLayout()
+                    waveBar4?.requestLayout()
+                }
+            }
+        }
+        if (waveAnimator?.isStarted != true) {
+            waveAnimator?.start()
+        }
+    }
+
+    private fun stopVisualizerAnimation() {
+        waveAnimator?.cancel()
+        val minH = (6 * density).toInt()
+        waveBar1?.layoutParams?.height = minH
+        waveBar2?.layoutParams?.height = minH
+        waveBar3?.layoutParams?.height = minH
+        waveBar4?.layoutParams?.height = minH
+        waveBar1?.requestLayout()
+        waveBar2?.requestLayout()
+        waveBar3?.requestLayout()
+        waveBar4?.requestLayout()
+    }
+
     private fun startPulseAnimation() {
-        if (pulseAnimator == null && bubbleContainer != null) {
+        if (bubblePulseAnimator == null && bubbleContainer != null) {
             val scaleX = PropertyValuesHolder.ofFloat(View.SCALE_X, 1.0f, 1.08f, 1.0f)
             val scaleY = PropertyValuesHolder.ofFloat(View.SCALE_Y, 1.0f, 1.08f, 1.0f)
-            pulseAnimator = ObjectAnimator.ofPropertyValuesHolder(bubbleContainer, scaleX, scaleY).apply {
+            bubblePulseAnimator = ObjectAnimator.ofPropertyValuesHolder(bubbleContainer, scaleX, scaleY).apply {
                 duration = 1600
                 repeatCount = ValueAnimator.INFINITE
                 repeatMode = ValueAnimator.RESTART
             }
         }
-        if (pulseAnimator?.isStarted != true) {
-            pulseAnimator?.start()
+        if (bubblePulseAnimator?.isStarted != true) {
+            bubblePulseAnimator?.start()
         }
     }
 
     private fun stopPulseAnimation() {
-        pulseAnimator?.cancel()
+        bubblePulseAnimator?.cancel()
         bubbleContainer?.scaleX = 1.0f
         bubbleContainer?.scaleY = 1.0f
     }
@@ -690,10 +1182,21 @@ class PulseFloatingOverlayService : Service() {
         super.onDestroy()
         isServiceRunning = false
         activeInstance = null
+        mainHandler.removeCallbacksAndMessages(null)
         stopPulseAnimation()
+        stopVisualizerAnimation()
+
         if (rootView != null && windowManager != null) {
             try {
                 windowManager?.removeView(rootView)
+            } catch (e: Exception) {
+                e.printStackTrace()
+            }
+        }
+
+        if (trashContainer != null && windowManager != null) {
+            try {
+                windowManager?.removeView(trashContainer)
             } catch (e: Exception) {
                 e.printStackTrace()
             }

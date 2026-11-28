@@ -2844,8 +2844,14 @@ export const PlayerProvider = ({ children }) => {
 
   // Synchronize playing track and playback state with the system-wide floating overlay outside the app
   useEffect(() => {
-    updateOverlayTrack(currentTrack, isPlaying);
-  }, [currentTrack, isPlaying]);
+    updateOverlayTrack(
+      currentTrack,
+      isPlaying,
+      playbackPosition,
+      playbackDuration,
+      Array.isArray(activeQueue) ? activeQueue.length : 0
+    );
+  }, [currentTrack, isPlaying, Math.floor((playbackPosition || 0) / 1000), playbackDuration, activeQueue?.length]);
 
   // Listen to remote stream commands from the floating bubble window outside the app
   useEffect(() => {
@@ -2855,10 +2861,41 @@ export const PlayerProvider = ({ children }) => {
           const res = await resolveYouTubeTrack(url);
           if (res && res.success && res.song) {
             playTrack(res.song);
-            updateOverlayTrack(res.song, true);
+            updateOverlayTrack(
+              res.song,
+              true,
+              0,
+              parseDurationToMillis(res.song.duration),
+              Array.isArray(activeQueue) ? activeQueue.length : 0
+            );
           }
         } catch (err) {
           console.warn('[FloatingOverlayBridge] Stream error:', err);
+        }
+      },
+      onAddToQueue: async (url) => {
+        try {
+          const res = await resolveYouTubeTrack(url);
+          if (res && res.success && res.song) {
+            if (typeof appendToActiveQueue === 'function') {
+              appendToActiveQueue(res.song);
+            }
+            if (!isPlaying && !currentTrack) {
+              playTrack(res.song);
+            }
+            updateOverlayTrack(
+              currentTrack || res.song,
+              isPlaying,
+              playbackPosition,
+              playbackDuration,
+              (Array.isArray(activeQueue) ? activeQueue.length : 0) + 1
+            );
+            if (showInAppToast) {
+              showInAppToast(`Added to sequence: ${res.song.name}`, 'success');
+            }
+          }
+        } catch (err) {
+          console.warn('[FloatingOverlayBridge] Queue error:', err);
         }
       },
       onPlayPauseToggle: () => {
@@ -2866,7 +2903,7 @@ export const PlayerProvider = ({ children }) => {
       },
     });
     return () => unsub();
-  }, [currentTrack, isPlaying]);
+  }, [currentTrack, isPlaying, playbackPosition, playbackDuration, activeQueue]);
 
   // Dismiss currently playing track from mini player
   const dismissCurrentTrack = () => {
