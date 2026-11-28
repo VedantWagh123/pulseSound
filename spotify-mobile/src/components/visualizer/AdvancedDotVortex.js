@@ -31,7 +31,7 @@ const MID_DOTS = Array.from({ length: 24 }, (_, i) => {
 const OUTER_DOTS = Array.from({ length: 36 }, (_, i) => {
   const angle = (i * 360) / 36;
   const rad = (angle * Math.PI) / 180;
-  const colors = ['#10B981', '#34D399', '#F59E0B', '#38BDF8'];
+  const colors = ['#06B6D4', '#38BDF8', '#F59E0B', '#38BDF8'];
   return {
     id: `outer-${i}`,
     x: Math.cos(rad),
@@ -63,7 +63,7 @@ const STARDUST_PARTICLES = Array.from({ length: 48 }, (_, i) => {
   const seedX = ((i * 37 + 13) % 100) / 100;
   const seedY = ((i * 59 + 29) % 100) / 100;
   const size = 2 + (i % 3) * 1.4;
-  const colors = ['#38BDF8', '#C084FC', '#34D399', '#F472B6', '#FBBF24', '#818CF8', '#A78BFA'];
+  const colors = ['#38BDF8', '#C084FC', '#38BDF8', '#F472B6', '#FBBF24', '#818CF8', '#A78BFA'];
   return {
     id: `stardust-${i}`,
     relX: seedX,

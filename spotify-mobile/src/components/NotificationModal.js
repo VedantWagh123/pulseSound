@@ -81,7 +81,7 @@ export const NotificationModal = () => {
         <View style={[styles.modalSheet, { maxHeight: height * 0.88 }]}>
           {/* Studio Accent Top Glow Bar */}
           <LinearGradient
-            colors={['#7C3AED', '#38BDF8', '#10B981']}
+            colors={['#7C3AED', '#38BDF8', '#06B6D4']}
             start={{ x: 0, y: 0 }}
             end={{ x: 1, y: 0 }}
             style={styles.topAccentBar}
@@ -160,7 +160,7 @@ export const NotificationModal = () => {
               <Ionicons
                 name="arrow-down-circle"
                 size={14}
-                color={activeTab === 'download' ? '#10B981' : '#64748B'}
+                color={activeTab === 'download' ? '#06B6D4' : '#64748B'}
                 style={{ marginRight: 5 }}
               />
               <Text style={[styles.filterText, activeTab === 'download' && styles.filterTextActive]}>
@@ -216,7 +216,7 @@ export const NotificationModal = () => {
                   ? 'heart'
                   : 'flash';
                 const iconColor = isDownload
-                  ? '#10B981'
+                  ? '#06B6D4'
                   : isLike
                   ? '#F43F5E'
                   : '#C084FC';
@@ -293,7 +293,7 @@ export const NotificationModal = () => {
                         hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                         accessibilityLabel="Play song"
                       >
-                        <Ionicons name="play" size={14} color="#10B981" />
+                        <Ionicons name="play" size={14} color="#06B6D4" />
                       </TouchableOpacity>
                       <TouchableOpacity
                         style={styles.cardRemoveBtn}

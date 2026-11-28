@@ -112,7 +112,7 @@ export const LiquidBeatWaves = React.memo(({
       x: (i * (width / 14) + 16) % width,
       y: ((i * 59) % (height * 0.55)) + height * 0.18,
       size: 4 + (i % 3) * 2,
-      color: ['#06B6D4', '#8B5CF6', '#EC4899', '#10B981', '#38BDF8'][i % 5],
+      color: ['#06B6D4', '#8B5CF6', '#EC4899', '#06B6D4', '#38BDF8'][i % 5],
     }));
   }, [width, height]);
 

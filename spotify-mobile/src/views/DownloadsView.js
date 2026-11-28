@@ -197,7 +197,7 @@ export const DownloadsView = () => {
                 setOfflineMode(val);
                 showToast(val ? 'Offline Mode ON: Only downloaded songs will play 📴' : 'Online streaming restored 🌐');
               }}
-              trackColor={{ false: '#1E2338', true: '#10B981' }}
+              trackColor={{ false: '#1E2338', true: '#06B6D4' }}
               thumbColor={offlineMode ? '#FFFFFF' : '#94A3B8'}
             />
           </View>
@@ -308,7 +308,7 @@ export const DownloadsView = () => {
                   96 kbps (Fast • ~2MB)
                 </Text>
                 {downloadQuality === '96k' && (
-                  <Ionicons name="checkmark-circle" size={14} color="#10B981" style={{ marginLeft: 4 }} />
+                  <Ionicons name="checkmark-circle" size={14} color="#06B6D4" style={{ marginLeft: 4 }} />
                 )}
               </TouchableOpacity>
 
@@ -320,7 +320,7 @@ export const DownloadsView = () => {
                   128 kbps (HD • ~3.2MB)
                 </Text>
                 {downloadQuality === '128k' && (
-                  <Ionicons name="checkmark-circle" size={14} color="#10B981" style={{ marginLeft: 4 }} />
+                  <Ionicons name="checkmark-circle" size={14} color="#06B6D4" style={{ marginLeft: 4 }} />
                 )}
               </TouchableOpacity>
             </View>
@@ -355,7 +355,7 @@ export const DownloadsView = () => {
               OFFLINE SONGS ({filteredList.length})
             </Text>
             <View style={styles.offlineStatusBadge}>
-              <Ionicons name="cloud-offline" size={14} color="#10B981" />
+              <Ionicons name="cloud-offline" size={14} color="#06B6D4" />
               <Text style={styles.offlineStatusText}>Ready Offline</Text>
             </View>
           </View>
@@ -404,7 +404,7 @@ export const DownloadsView = () => {
           {activeDownloadCount > 0 && (
             <View style={styles.activeDownloadingCard}>
               <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                <ActivityIndicator size="small" color="#10B981" />
+                <ActivityIndicator size="small" color="#06B6D4" />
                 <Text style={styles.activeDownloadingText}>
                   Downloading {activeDownloadCount} {activeDownloadCount === 1 ? 'song' : 'songs'} in background...
                 </Text>
@@ -545,7 +545,7 @@ export const DownloadsView = () => {
             colors={['#1F163D', '#0F1222']}
             style={styles.toastGradient}
           >
-            <Ionicons name="checkmark-circle" size={18} color="#10B981" />
+            <Ionicons name="checkmark-circle" size={18} color="#06B6D4" />
             <Text style={styles.toastText}>{toastMsg}</Text>
           </LinearGradient>
         </Animated.View>
@@ -597,7 +597,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   offlineToggleSub: {
-    color: '#10B981',
+    color: '#06B6D4',
     fontSize: 10,
     fontWeight: '600',
   },
@@ -659,7 +659,7 @@ const styles = StyleSheet.create({
   },
   storageBarFillDownloads: {
     height: '100%',
-    backgroundColor: '#10B981',
+    backgroundColor: '#06B6D4',
     borderRadius: 4,
   },
   statsGrid: {
@@ -812,7 +812,7 @@ const styles = StyleSheet.create({
     borderRadius: 10,
   },
   offlineStatusText: {
-    color: '#10B981',
+    color: '#06B6D4',
     fontSize: 11,
     fontWeight: '700',
   },
@@ -836,13 +836,13 @@ const styles = StyleSheet.create({
   activeDownloadingCard: {
     backgroundColor: '#121F29',
     borderWidth: 1,
-    borderColor: '#10B98140',
+    borderColor: '#06B6D440',
     borderRadius: 12,
     padding: 10,
     marginBottom: 12,
   },
   activeDownloadingText: {
-    color: '#10B981',
+    color: '#06B6D4',
     fontSize: 12,
     fontWeight: '600',
     marginLeft: 8,
@@ -955,7 +955,7 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   fileSizeBadge: {
-    backgroundColor: '#064E3B',
+    backgroundColor: '#155E75',
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: 6,
@@ -1042,7 +1042,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     borderRadius: 20,
     borderWidth: 1,
-    borderColor: '#10B98150',
+    borderColor: '#06B6D450',
   },
   toastText: {
     color: '#FFFFFF',

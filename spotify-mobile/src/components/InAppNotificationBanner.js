@@ -53,7 +53,7 @@ export const InAppNotificationBanner = () => {
   const isLike = inAppToast.type === 'like';
 
   const iconName = isDownload ? 'arrow-down-circle' : isLike ? 'heart' : 'notifications';
-  const accentColor = isDownload ? '#10B981' : isLike ? '#F43F5E' : '#38BDF8';
+  const accentColor = isDownload ? '#06B6D4' : isLike ? '#F43F5E' : '#38BDF8';
   const badgeText = isDownload ? 'DOWNLOAD COMPLETE' : isLike ? 'SONG ADDED' : 'NOTIFICATION';
 
   const imageSource = typeof inAppToast.songImage === 'string'

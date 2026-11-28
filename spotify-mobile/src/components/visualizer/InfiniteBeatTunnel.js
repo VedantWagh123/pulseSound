@@ -4,7 +4,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 
 // 6 Concentric Tunnel Perspective Rings
 const TUNNEL_RINGS = [
-  { id: 1, baseScale: 0.45, color: '#10B981', border: 2 },
+  { id: 1, baseScale: 0.45, color: '#06B6D4', border: 2 },
   { id: 2, baseScale: 0.72, color: '#06B6D4', border: 2.2 },
   { id: 3, baseScale: 1.05, color: '#8B5CF6', border: 2.5 },
   { id: 4, baseScale: 1.42, color: '#EC4899', border: 2 },
@@ -18,7 +18,7 @@ const TUNNEL_STREAKS = Array.from({ length: 16 }, (_, i) => ({
   angle: (i * 360) / 16,
   distRatio: 0.45 + (i % 3) * 0.22,
   size: 4 + (i % 3) * 2.5,
-  color: ['#10B981', '#06B6D4', '#8B5CF6', '#EC4899', '#38BDF8'][i % 5],
+  color: ['#06B6D4', '#06B6D4', '#8B5CF6', '#EC4899', '#38BDF8'][i % 5],
 }));
 
 export const InfiniteBeatTunnel = React.memo(({
@@ -209,7 +209,7 @@ export const InfiniteBeatTunnel = React.memo(({
               width: tunnelBaseSize * 1.2,
               height: tunnelBaseSize * 1.2,
               borderRadius: (tunnelBaseSize * 1.2) / 2,
-              borderColor: '#10B981',
+              borderColor: '#06B6D4',
               borderWidth: 2.5,
               opacity: shockwaveOpacity,
               transform: [{ scale: shockwavePulse }],
@@ -231,7 +231,7 @@ const styles = StyleSheet.create({
   vanishingCore: {
     position: 'absolute',
     backgroundColor: 'rgba(16, 185, 129, 0.25)',
-    shadowColor: '#10B981',
+    shadowColor: '#06B6D4',
     shadowOffset: { width: 0, height: 0 },
     shadowOpacity: 0.95,
     shadowRadius: 28,

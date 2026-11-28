@@ -7,7 +7,7 @@ const PARTICLE_SEEDS = [
   // Background Layer (Distant twinkling stardust)
   { id: 1, depth: 'bg', xPct: 0.12, yPct: 0.18, size: 3, color: '#38BDF8', speed: 4200 },
   { id: 2, depth: 'bg', xPct: 0.85, yPct: 0.15, size: 2.5, color: '#C084FC', speed: 3800 },
-  { id: 3, depth: 'bg', xPct: 0.22, yPct: 0.38, size: 3.5, color: '#34D399', speed: 4600 },
+  { id: 3, depth: 'bg', xPct: 0.22, yPct: 0.38, size: 3.5, color: '#38BDF8', speed: 4600 },
   { id: 4, depth: 'bg', xPct: 0.78, yPct: 0.42, size: 2.8, color: '#F472B6', speed: 3900 },
   { id: 5, depth: 'bg', xPct: 0.08, yPct: 0.65, size: 3.2, color: '#60A5FA', speed: 4400 },
   { id: 6, depth: 'bg', xPct: 0.90, yPct: 0.72, size: 2.4, color: '#A78BFA', speed: 3600 },
@@ -17,7 +17,7 @@ const PARTICLE_SEEDS = [
   // Mid Layer (Floating radiant energy orbs)
   { id: 9, depth: 'mid', xPct: 0.18, yPct: 0.28, size: 6, color: '#06B6D4', speed: 3100 },
   { id: 10, depth: 'mid', xPct: 0.82, yPct: 0.26, size: 7, color: '#8B5CF6', speed: 2800 },
-  { id: 11, depth: 'mid', xPct: 0.14, yPct: 0.52, size: 5.5, color: '#10B981', speed: 3300 },
+  { id: 11, depth: 'mid', xPct: 0.14, yPct: 0.52, size: 5.5, color: '#06B6D4', speed: 3300 },
   { id: 12, depth: 'mid', xPct: 0.86, yPct: 0.56, size: 6.5, color: '#EC4899', speed: 2900 },
   { id: 13, depth: 'mid', xPct: 0.25, yPct: 0.75, size: 8, color: '#3B82F6', speed: 3500 },
   { id: 14, depth: 'mid', xPct: 0.75, yPct: 0.78, size: 6, color: '#F59E0B', speed: 3200 },
@@ -27,7 +27,7 @@ const PARTICLE_SEEDS = [
   // Foreground Layer (Orbital aurora particles near center stage)
   { id: 17, depth: 'fg', xPct: 0.32, yPct: 0.34, size: 4.5, color: '#22D3EE', speed: 2400 },
   { id: 18, depth: 'fg', xPct: 0.68, yPct: 0.34, size: 4.5, color: '#E879F9', speed: 2600 },
-  { id: 19, depth: 'fg', xPct: 0.28, yPct: 0.60, size: 5, color: '#4ADE80', speed: 2200 },
+  { id: 19, depth: 'fg', xPct: 0.28, yPct: 0.60, size: 5, color: '#818CF8', speed: 2200 },
   { id: 20, depth: 'fg', xPct: 0.72, yPct: 0.60, size: 5, color: '#F472B6', speed: 2500 },
 ];
 

@@ -841,7 +841,7 @@ export const FullPlayerModal = () => {
                       />
                     </View>
                     {isDownloaded ? (
-                      <Ionicons name="arrow-down-circle" size={17} color="#10B981" />
+                      <Ionicons name="arrow-down-circle" size={17} color="#06B6D4" />
                     ) : isCached ? (
                       <Ionicons name="flash" size={16} color="#C084FC" />
                     ) : null}
@@ -883,9 +883,9 @@ export const FullPlayerModal = () => {
                     }
                   >
                     {isDownloading ? (
-                      <ActivityIndicator size="small" color="#10B981" />
+                      <ActivityIndicator size="small" color="#06B6D4" />
                     ) : isDownloaded ? (
-                      <Ionicons name="checkmark-circle" size={25} color="#10B981" />
+                      <Ionicons name="checkmark-circle" size={25} color="#06B6D4" />
                     ) : isCached ? (
                       <Ionicons name="flash" size={23} color="#C084FC" />
                     ) : (
@@ -1150,7 +1150,7 @@ export const FullPlayerModal = () => {
                         size={22}
                         color={
                           isDownloaded
-                            ? '#10B981'
+                            ? '#06B6D4'
                             : isCached
                             ? '#C084FC'
                             : '#94A3B8'
@@ -1177,9 +1177,9 @@ export const FullPlayerModal = () => {
                       <Ionicons
                         name="phone-portrait-outline"
                         size={22}
-                        color="#34D399"
+                        color="#38BDF8"
                       />
-                      <Text style={[styles.menuItemText, { color: '#34D399', fontWeight: 'bold' }]}>
+                      <Text style={[styles.menuItemText, { color: '#38BDF8', fontWeight: 'bold' }]}>
                         Save to Phone Storage (.mp3)
                       </Text>
                     </TouchableOpacity>

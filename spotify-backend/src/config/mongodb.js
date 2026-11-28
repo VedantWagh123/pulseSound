@@ -18,6 +18,10 @@ const connectDB = async () => {
 
         await mongoose.connect(uri.trim(), {
             dbName: 'spotify',
+            maxPoolSize: 50,
+            minPoolSize: 5,
+            socketTimeoutMS: 45000,
+            serverSelectionTimeoutMS: 10000,
         });
     } catch (error) {
         console.error("❌ MongoDB connection error:", error.message);

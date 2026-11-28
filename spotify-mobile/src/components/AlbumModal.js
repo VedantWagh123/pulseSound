@@ -55,7 +55,7 @@ export const AlbumModal = () => {
         >
           {/* Header Gradient & Image */}
           <LinearGradient
-            colors={[selectedAlbum.bgColor || '#10B981', '#121524', '#090A0F']}
+            colors={[selectedAlbum.bgColor || '#06B6D4', '#121524', '#090A0F']}
             style={styles.heroSection}
           >
             <View style={styles.safeHeader}>
@@ -112,7 +112,7 @@ export const AlbumModal = () => {
                 style={styles.shuffleBtn}
                 accessibilityLabel="Download Album for offline"
               >
-                <Ionicons name="arrow-down-circle-outline" size={24} color="#10B981" />
+                <Ionicons name="arrow-down-circle-outline" size={24} color="#06B6D4" />
               </TouchableOpacity>
             </View>
           </LinearGradient>

@@ -30,7 +30,7 @@ export const BottomNav = () => {
               <Ionicons
                 name={isActive ? tab.icon : tab.iconOutline}
                 size={22}
-                color={isActive ? (tab.id === 'downloads' ? '#10B981' : '#C084FC') : '#64748B'}
+                color={isActive ? (tab.id === 'downloads' ? '#06B6D4' : '#C084FC') : '#64748B'}
               />
               {tab.badge && !isActive && (
                 <View style={styles.badgeWrap}>
@@ -50,7 +50,7 @@ export const BottomNav = () => {
               <View
                 style={[
                   styles.activeDot,
-                  tab.id === 'downloads' && { backgroundColor: '#10B981', shadowColor: '#10B981' },
+                  tab.id === 'downloads' && { backgroundColor: '#06B6D4', shadowColor: '#06B6D4' },
                 ]}
               />
             )}
@@ -88,7 +88,7 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: -4,
     right: -8,
-    backgroundColor: '#10B981',
+    backgroundColor: '#06B6D4',
     borderRadius: 8,
     paddingHorizontal: 4,
     paddingVertical: 1,
@@ -112,7 +112,7 @@ const styles = StyleSheet.create({
     fontWeight: '800',
   },
   activeLabelGreen: {
-    color: '#34D399',
+    color: '#38BDF8',
     fontWeight: '800',
   },
   activeDot: {

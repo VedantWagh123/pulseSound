@@ -8,6 +8,8 @@ import { uploadVideoFast } from './songController.js';
 
 // In-memory format cache to make stream resolutions instant (TTL 2 hours)
 const streamCache = new Map();
+// In-flight request deduplication map (collapses identical concurrent resolves into 1 Promise)
+const inFlightResolves = new Map();
 
 // Helper to fetch YouTube video info safely and quickly across cloud environments like Render
 export const fetchYouTubeInfo = async (videoId) => {
@@ -89,74 +91,87 @@ export const resolveYouTube = async (req, res) => {
         let details = cached ? cached.details : null;
 
         if (!formatUrl || !details) {
-            const info = await fetchYouTubeInfo(videoId);
+            let resolvePromise = inFlightResolves.get(videoId);
+            if (!resolvePromise) {
+                resolvePromise = (async () => {
+                    const info = await fetchYouTubeInfo(videoId);
 
-            // Select highest quality audio-only format
-            const format = chooseFormat(info.formats, {
-                filter: (f) => f.hasAudio && !f.hasVideo,
-                quality: 'highestaudio',
-            }) || chooseFormat(info.formats, {
-                filter: (f) => f.hasAudio,
-                quality: 'highestaudio',
-            });
+                    // Select highest quality audio-only format
+                    const format = chooseFormat(info.formats, {
+                        filter: (f) => f.hasAudio && !f.hasVideo,
+                        quality: 'highestaudio',
+                    }) || chooseFormat(info.formats, {
+                        filter: (f) => f.hasAudio,
+                        quality: 'highestaudio',
+                    });
 
-            if (!format || !format.url) {
-                return res.status(422).json({
-                    success: false,
-                    message: "No playable audio format could be extracted from this YouTube video",
-                });
+                    if (!format || !format.url) {
+                        throw new Error("No playable audio format could be extracted from this YouTube video");
+                    }
+
+                    const lengthSec = parseInt(info.videoDetails.lengthSeconds, 10) || 180;
+                    const mins = Math.floor(lengthSec / 60);
+                    const secs = lengthSec % 60;
+                    const duration = `${mins}:${secs < 10 ? '0' : ''}${secs}`;
+                    const thumbs = info.videoDetails.thumbnails || [];
+                    const image = thumbs[thumbs.length - 1]?.url || `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
+
+                    // Smart Media Type Detection (Song vs Movie vs Shorts)
+                    const category = String(info.videoDetails.category || '').toLowerCase();
+                    const isShort = lengthSec <= 65 || target.includes('/shorts/');
+                    const isLongMovieOrPodcast = lengthSec > 1800; // > 30 minutes
+                    const isMusicCategory = category.includes('music') || info.videoDetails.categoryId === '10';
+
+                    let mediaType = 'song';
+                    let typeNotice = '🎵 High-Quality Music Stream';
+
+                    if (isShort) {
+                        mediaType = 'short';
+                        typeNotice = '⚡ YouTube Shorts Audio';
+                    } else if (isLongMovieOrPodcast && !isMusicCategory) {
+                        mediaType = 'movie';
+                        typeNotice = '🎬 Long Video / Movie Audio Mode';
+                    } else if (isMusicCategory) {
+                        mediaType = 'song';
+                        typeNotice = '🎵 High-Quality Music Stream';
+                    } else {
+                        mediaType = 'video';
+                        typeNotice = '▶ Audio Stream';
+                    }
+
+                    const resDetails = {
+                        title: info.videoDetails.title || "YouTube Track",
+                        artist: info.videoDetails.author?.name || "YouTube Artist",
+                        duration,
+                        durationMillis: lengthSec * 1000,
+                        image,
+                        bitrate: format.audioBitrate ? format.audioBitrate * 1000 : 128000,
+                        mediaType,
+                        typeNotice,
+                        isMovie: isLongMovieOrPodcast && !isMusicCategory,
+                        isShort,
+                    };
+
+                    // Save to memory cache
+                    streamCache.set(videoId, {
+                        url: format.url,
+                        details: resDetails,
+                        timestamp: Date.now(),
+                    });
+
+                    return { url: format.url, details: resDetails };
+                })();
+
+                inFlightResolves.set(videoId, resolvePromise);
             }
 
-            formatUrl = format.url;
-            const lengthSec = parseInt(info.videoDetails.lengthSeconds, 10) || 180;
-            const mins = Math.floor(lengthSec / 60);
-            const secs = lengthSec % 60;
-            const duration = `${mins}:${secs < 10 ? '0' : ''}${secs}`;
-            const thumbs = info.videoDetails.thumbnails || [];
-            const image = thumbs[thumbs.length - 1]?.url || `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
-
-            // Smart Media Type Detection (Song vs Movie vs Shorts)
-            const category = String(info.videoDetails.category || '').toLowerCase();
-            const isShort = lengthSec <= 65 || target.includes('/shorts/');
-            const isLongMovieOrPodcast = lengthSec > 1800; // > 30 minutes
-            const isMusicCategory = category.includes('music') || info.videoDetails.categoryId === '10';
-
-            let mediaType = 'song';
-            let typeNotice = '🎵 High-Quality Music Stream';
-
-            if (isShort) {
-                mediaType = 'short';
-                typeNotice = '⚡ YouTube Shorts Audio';
-            } else if (isLongMovieOrPodcast && !isMusicCategory) {
-                mediaType = 'movie';
-                typeNotice = '🎬 Long Video / Movie Audio Mode';
-            } else if (isMusicCategory) {
-                mediaType = 'song';
-                typeNotice = '🎵 High-Quality Music Stream';
-            } else {
-                mediaType = 'video';
-                typeNotice = '▶ Audio Stream';
+            try {
+                const resolved = await resolvePromise;
+                formatUrl = resolved.url;
+                details = resolved.details;
+            } finally {
+                inFlightResolves.delete(videoId);
             }
-
-            details = {
-                title: info.videoDetails.title || "YouTube Track",
-                artist: info.videoDetails.author?.name || "YouTube Artist",
-                duration,
-                durationMillis: lengthSec * 1000,
-                image,
-                bitrate: format.audioBitrate ? format.audioBitrate * 1000 : 128000,
-                mediaType,
-                typeNotice,
-                isMovie: isLongMovieOrPodcast && !isMusicCategory,
-                isShort,
-            };
-
-            // Save to memory cache
-            streamCache.set(videoId, {
-                url: formatUrl,
-                details,
-                timestamp: now,
-            });
         }
 
         // Check if track was already saved in MongoDB (e.g. from an admin import)

@@ -8,7 +8,7 @@ const AURORA_MOTES = Array.from({ length: 36 }, (_, i) => {
   const seedY = ((i * 71 + 37) % 100) / 100;
   const size = 2.5 + (i % 4) * 1.5;
   const colors = [
-    '#34D399', // Emerald
+    '#38BDF8', // Emerald
     '#38BDF8', // Sky Cyan
     '#A78BFA', // Soft Violet
     '#F472B6', // Luminous Rose

@@ -614,7 +614,7 @@ const styles = StyleSheet.create({
   emptyGoOnlineBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#10B981',
+    backgroundColor: '#06B6D4',
     paddingHorizontal: 18,
     paddingVertical: 10,
     borderRadius: 22,
@@ -726,7 +726,7 @@ const styles = StyleSheet.create({
     width: 6,
     height: 6,
     borderRadius: 3,
-    backgroundColor: '#34D399',
+    backgroundColor: '#38BDF8',
   },
   floatingStreamerSub: {
     color: '#94A3B8',

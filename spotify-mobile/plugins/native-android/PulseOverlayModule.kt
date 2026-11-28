@@ -180,6 +180,19 @@ class PulseOverlayModule(private val reactContext: ReactApplicationContext) :
         }
     }
 
+    fun sendSeekTo(positionSec: Double) {
+        try {
+            val params = Arguments.createMap().apply {
+                putDouble("positionSec", positionSec)
+            }
+            reactContext
+                .getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
+                .emit("onFloatingSeekTo", params)
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
     // Required by React Native NativeEventEmitter
     @ReactMethod
     fun addListener(type: String?) {}

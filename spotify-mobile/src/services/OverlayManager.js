@@ -189,9 +189,9 @@ export const updateOverlayTrack = (
 
 /**
  * Initialize event bridge listeners for floating window actions
- * @param {Object} handlers - { onStreamUrl: (url) => void, onAddToQueue: (url) => void, onPlayPauseToggle: () => void, onNextTrack: () => void }
+ * @param {Object} handlers - { onStreamUrl: (url) => void, onAddToQueue: (url) => void, onPlayPauseToggle: () => void, onNextTrack: () => void, onSeekTo: (sec) => void }
  */
-export const initOverlayBridge = ({ onStreamUrl, onAddToQueue, onPlayPauseToggle, onNextTrack }) => {
+export const initOverlayBridge = ({ onStreamUrl, onAddToQueue, onPlayPauseToggle, onNextTrack, onSeekTo }) => {
   if (Platform.OS !== 'android') return () => {};
 
   const subs = [];
@@ -222,12 +222,20 @@ export const initOverlayBridge = ({ onStreamUrl, onAddToQueue, onPlayPauseToggle
     }
   };
 
+  const handleSeek = (event) => {
+    const posSec = Number(event?.positionSec) || 0;
+    if (onSeekTo) {
+      onSeekTo(posSec);
+    }
+  };
+
   try {
     // 1. Direct DeviceEventEmitter (guaranteed receipt from RCTDeviceEventEmitter)
     subs.push(DeviceEventEmitter.addListener('onFloatingStreamUrl', handleUrl));
     subs.push(DeviceEventEmitter.addListener('onFloatingAddToQueue', handleQueue));
     subs.push(DeviceEventEmitter.addListener('onFloatingPlayPauseToggle', handleToggle));
     subs.push(DeviceEventEmitter.addListener('onFloatingNextTrack', handleNext));
+    subs.push(DeviceEventEmitter.addListener('onFloatingSeekTo', handleSeek));
 
     // 2. Fallback listener via NativeEventEmitter if initialized
     if (overlayEventEmitter) {
@@ -235,6 +243,7 @@ export const initOverlayBridge = ({ onStreamUrl, onAddToQueue, onPlayPauseToggle
       subs.push(overlayEventEmitter.addListener('onFloatingAddToQueue', handleQueue));
       subs.push(overlayEventEmitter.addListener('onFloatingPlayPauseToggle', handleToggle));
       subs.push(overlayEventEmitter.addListener('onFloatingNextTrack', handleNext));
+      subs.push(overlayEventEmitter.addListener('onFloatingSeekTo', handleSeek));
     }
   } catch (err) {
     console.warn('[OverlayManager] Error setting up listeners:', err);

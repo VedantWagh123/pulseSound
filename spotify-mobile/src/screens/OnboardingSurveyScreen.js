@@ -15,7 +15,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../context/AuthContext';
 
 // Bouncy Animated Green Tick Component
-const SmoothGreenCheck = ({ size = 20, color = '#10B981', style }) => {
+const SmoothCyanCheck = ({ size = 20, color = '#06B6D4', style }) => {
   const scaleAnim = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
@@ -66,7 +66,7 @@ const GENRES_LIST = [
   { id: 'pop', name: 'Pop Hits', icon: 'sparkles-outline', gradient: ['#DB2777', '#BE185D'] },
   { id: 'hiphop', name: 'Hip-Hop & Trap', icon: 'radio-outline', gradient: ['#D97706', '#B45309'] },
   { id: 'rock', name: 'Rock & Metal', icon: 'musical-notes-outline', gradient: ['#DC2626', '#B91C1C'] },
-  { id: 'classical', name: 'Classical & Acoustic', icon: 'color-palette-outline', gradient: ['#059669', '#047857'] },
+  { id: 'classical', name: 'Classical & Acoustic', icon: 'color-palette-outline', gradient: ['#0891B2', '#0E7490'] },
   { id: 'ambient', name: 'Ambient & Space', icon: 'planet-outline', gradient: ['#4F46E5', '#4338CA'] },
   { id: 'rnb', name: 'R&B & Soul', icon: 'heart-outline', gradient: ['#9333EA', '#7E22CE'] },
   { id: 'indie', name: 'Indie & Alternative', icon: 'leaf-outline', gradient: ['#0D9488', '#0F766E'] },
@@ -78,7 +78,7 @@ const ARTISTS_LIST = [
   { id: 'weeknd', name: 'The Weeknd', genre: 'Synthpop • R&B', initials: 'TW', color: '#8B5CF6' },
   { id: 'taylor', name: 'Taylor Swift', genre: 'Pop • Acoustic', initials: 'TS', color: '#F59E0B' },
   { id: 'apdhillon', name: 'AP Dhillon', genre: 'Punjabi • Trap', initials: 'AP', color: '#06B6D4' },
-  { id: 'billie', name: 'Billie Eilish', genre: 'Alt-Pop • Electro', initials: 'BE', color: '#10B981' },
+  { id: 'billie', name: 'Billie Eilish', genre: 'Alt-Pop • Electro', initials: 'BE', color: '#06B6D4' },
   { id: 'alan', name: 'Alan Walker', genre: 'EDM • Dance', initials: 'AW', color: '#3B82F6' },
   { id: 'diljit', name: 'Diljit Dosanjh', genre: 'Punjabi • Folk Pop', initials: 'DD', color: '#F97316' },
   { id: 'shreya', name: 'Shreya Ghoshal', genre: 'Bollywood • Melody', initials: 'SG', color: '#D946EF' },
@@ -327,7 +327,7 @@ export const OnboardingSurveyScreen = () => {
                         <Ionicons
                           name={g.icon}
                           size={20}
-                          color={isSelected ? '#34D399' : '#C084FC'}
+                          color={isSelected ? '#38BDF8' : '#C084FC'}
                         />
                       </View>
                       <Text style={[styles.genreName, isSelected && styles.genreNameSelected]}>
@@ -335,7 +335,7 @@ export const OnboardingSurveyScreen = () => {
                       </Text>
                       {isSelected && (
                         <View style={styles.checkBadge}>
-                          <SmoothGreenCheck size={18} color="#10B981" />
+                          <SmoothCyanCheck size={18} color="#06B6D4" />
                         </View>
                       )}
                     </TouchableOpacity>
@@ -376,7 +376,7 @@ export const OnboardingSurveyScreen = () => {
                         <Text style={styles.artistInitials}>{a.initials}</Text>
                         {isSelected && (
                           <View style={styles.artistCheckBadge}>
-                            <SmoothGreenCheck size={26} color="#10B981" />
+                            <SmoothCyanCheck size={26} color="#06B6D4" />
                           </View>
                         )}
                       </View>
@@ -418,7 +418,7 @@ export const OnboardingSurveyScreen = () => {
                         <Ionicons
                           name={item.icon}
                           size={20}
-                          color={isSelected ? '#34D399' : '#C084FC'}
+                          color={isSelected ? '#38BDF8' : '#C084FC'}
                         />
                       </View>
                       <View style={styles.listTextWrap}>
@@ -460,7 +460,7 @@ export const OnboardingSurveyScreen = () => {
                         <Ionicons
                           name={item.icon}
                           size={20}
-                          color={isSelected ? '#34D399' : '#C084FC'}
+                          color={isSelected ? '#38BDF8' : '#C084FC'}
                         />
                       </View>
                       <View style={styles.listTextWrap}>
@@ -502,7 +502,7 @@ export const OnboardingSurveyScreen = () => {
                         <Ionicons
                           name="time-outline"
                           size={20}
-                          color={isSelected ? '#34D399' : '#C084FC'}
+                          color={isSelected ? '#38BDF8' : '#C084FC'}
                         />
                       </View>
                       <View style={styles.listTextWrap}>
@@ -527,7 +527,7 @@ export const OnboardingSurveyScreen = () => {
           style={styles.continueBtn}
         >
           <LinearGradient
-            colors={currentStep === totalSteps ? ['#059669', '#10B981'] : ['#7C3AED', '#9333EA']}
+            colors={currentStep === totalSteps ? ['#0891B2', '#06B6D4'] : ['#7C3AED', '#9333EA']}
             style={styles.continueGradient}
             start={{ x: 0, y: 0 }}
             end={{ x: 1, y: 0 }}
@@ -563,7 +563,7 @@ export const OnboardingSurveyScreen = () => {
               end={{ x: 1, y: 1 }}
             >
               <View style={styles.stampIconWrap}>
-                <Ionicons name="sparkles" size={36} color="#34D399" />
+                <Ionicons name="sparkles" size={36} color="#38BDF8" />
               </View>
 
               <Text style={styles.stampBadge}>VERIFIED AUDIOPHILE</Text>
@@ -573,7 +573,7 @@ export const OnboardingSurveyScreen = () => {
               </Text>
 
               <View style={styles.stampSeal}>
-                <Ionicons name="checkmark-done-circle" size={28} color="#10B981" />
+                <Ionicons name="checkmark-done-circle" size={28} color="#06B6D4" />
                 <Text style={styles.stampSealText}>PULSE SOUND • CERTIFIED</Text>
               </View>
             </LinearGradient>
@@ -631,7 +631,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#C084FC',
   },
   progressDotCompleted: {
-    backgroundColor: '#10B981',
+    backgroundColor: '#06B6D4',
   },
   skipBtn: {
     paddingHorizontal: 12,
@@ -691,7 +691,7 @@ const styles = StyleSheet.create({
   },
   genreCardSelected: {
     backgroundColor: 'rgba(16, 185, 129, 0.12)',
-    borderColor: '#10B981',
+    borderColor: '#06B6D4',
   },
   genreIconWrap: {
     marginRight: 2,
@@ -709,7 +709,7 @@ const styles = StyleSheet.create({
     width: 20,
     height: 20,
     borderRadius: 10,
-    backgroundColor: '#10B981',
+    backgroundColor: '#06B6D4',
     justifyContent: 'center',
     alignItems: 'center',
     marginLeft: 4,
@@ -731,7 +731,7 @@ const styles = StyleSheet.create({
   },
   artistCardSelected: {
     backgroundColor: 'rgba(16, 185, 129, 0.12)',
-    borderColor: '#10B981',
+    borderColor: '#06B6D4',
   },
   artistAvatar: {
     width: 64,
@@ -744,7 +744,7 @@ const styles = StyleSheet.create({
   },
   artistAvatarSelected: {
     borderWidth: 2.5,
-    borderColor: '#10B981',
+    borderColor: '#06B6D4',
   },
   artistInitials: {
     color: '#FFFFFF',
@@ -765,7 +765,7 @@ const styles = StyleSheet.create({
     marginBottom: 2,
   },
   artistNameSelected: {
-    color: '#34D399',
+    color: '#38BDF8',
   },
   artistGenre: {
     color: '#94A3B8',
@@ -787,7 +787,7 @@ const styles = StyleSheet.create({
   },
   listCardSelected: {
     backgroundColor: 'rgba(16, 185, 129, 0.12)',
-    borderColor: '#10B981',
+    borderColor: '#06B6D4',
   },
   listIconWrap: {
     width: 44,
@@ -810,7 +810,7 @@ const styles = StyleSheet.create({
     marginBottom: 3,
   },
   listTitleSelected: {
-    color: '#34D399',
+    color: '#38BDF8',
   },
   listDesc: {
     color: '#94A3B8',
@@ -826,13 +826,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   radioOuterSelected: {
-    borderColor: '#10B981',
+    borderColor: '#06B6D4',
   },
   radioInner: {
     width: 12,
     height: 12,
     borderRadius: 6,
-    backgroundColor: '#10B981',
+    backgroundColor: '#06B6D4',
   },
   continueBtn: {
     width: '100%',
@@ -865,8 +865,8 @@ const styles = StyleSheet.create({
     borderRadius: 24,
     overflow: 'hidden',
     borderWidth: 2,
-    borderColor: '#10B981',
-    shadowColor: '#10B981',
+    borderColor: '#06B6D4',
+    shadowColor: '#06B6D4',
     shadowOffset: { width: 0, height: 10 },
     shadowOpacity: 0.5,
     shadowRadius: 20,
@@ -887,7 +887,7 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(16, 185, 129, 0.4)',
   },
   stampBadge: {
-    color: '#34D399',
+    color: '#38BDF8',
     fontSize: 12,
     fontWeight: '900',
     letterSpacing: 1.8,
@@ -912,7 +912,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     backgroundColor: 'rgba(16, 185, 129, 0.15)',
     borderWidth: 1,
-    borderColor: '#10B981',
+    borderColor: '#06B6D4',
     paddingHorizontal: 16,
     paddingVertical: 8,
     borderRadius: 20,

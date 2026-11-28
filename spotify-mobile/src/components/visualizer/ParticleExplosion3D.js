@@ -7,7 +7,7 @@ const PARTICLES_3D = Array.from({ length: 32 }, (_, i) => {
   const angle = (i * 360) / 32;
   const distRatio = 0.52 + (i % 4) * 0.16;
   const size = 4 + (i % 3) * 2.5;
-  const colors = ['#EC4899', '#8B5CF6', '#38BDF8', '#10B981', '#F59E0B', '#A855F7'];
+  const colors = ['#EC4899', '#8B5CF6', '#38BDF8', '#06B6D4', '#F59E0B', '#A855F7'];
   return {
     id: i,
     angle,

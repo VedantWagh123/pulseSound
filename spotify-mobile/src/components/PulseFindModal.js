@@ -676,7 +676,7 @@ export const PulseFindModal = () => {
                 {/* Match Banner Tag */}
                 <View style={styles.matchBadgeRow}>
                   <LinearGradient
-                    colors={['#10B981', '#059669']}
+                    colors={['#06B6D4', '#0891B2']}
                     style={styles.matchBadge}
                   >
                     <Ionicons name="checkmark-circle" size={15} color="#FFFFFF" />
@@ -1045,10 +1045,10 @@ const styles = StyleSheet.create({
     width: 5,
     height: 5,
     borderRadius: 2.5,
-    backgroundColor: '#10B981',
+    backgroundColor: '#06B6D4',
   },
   badgeText: {
-    color: '#10B981',
+    color: '#06B6D4',
     fontSize: 9,
     fontWeight: '800',
     letterSpacing: 1,
@@ -1497,7 +1497,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    backgroundColor: '#1DB954',
+    backgroundColor: '#06B6D4',
     paddingHorizontal: 20,
     paddingVertical: 11,
     borderRadius: 22,
@@ -1708,7 +1708,7 @@ const styles = StyleSheet.create({
     borderRadius: 6,
   },
   androidBadgeText: {
-    color: '#10B981',
+    color: '#06B6D4',
     fontSize: 9,
     fontWeight: '800',
   },

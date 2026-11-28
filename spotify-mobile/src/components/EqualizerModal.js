@@ -749,7 +749,7 @@ export const EqualizerModal = () => {
             {/* Master Switch & Prominent Close Button */}
             <View style={styles.headerRight}>
               <View style={styles.masterSwitchWrap}>
-                <Text style={[styles.masterStatusText, { color: enabled ? '#10B981' : '#64748B' }]}>
+                <Text style={[styles.masterStatusText, { color: enabled ? '#06B6D4' : '#64748B' }]}>
                   {enabled ? 'ON' : 'OFF'}
                 </Text>
                 <Switch
@@ -1079,8 +1079,8 @@ export const EqualizerModal = () => {
                 title="Balance"
                 subtitle="Left and right audio channel distribution"
                 icon="git-commit"
-                color="#10B981"
-                gradient={['#10B981', '#047857']}
+                color="#06B6D4"
+                gradient={['#06B6D4', '#0E7490']}
                 value={balance}
                 min={-100}
                 max={100}
@@ -1166,7 +1166,7 @@ export const EqualizerModal = () => {
               <View
                 style={[
                   styles.statusDot,
-                  { backgroundColor: isSaved ? '#10B981' : '#F59E0B' },
+                  { backgroundColor: isSaved ? '#06B6D4' : '#F59E0B' },
                 ]}
               />
               <Text style={styles.statusText}>
@@ -1192,7 +1192,7 @@ export const EqualizerModal = () => {
                 style={styles.saveBtn}
               >
                 <LinearGradient
-                  colors={isSaved ? ['#10B981', '#059669'] : ['#8B5CF6', '#EC4899']}
+                  colors={isSaved ? ['#06B6D4', '#0891B2'] : ['#8B5CF6', '#EC4899']}
                   start={{ x: 0, y: 0 }}
                   end={{ x: 1, y: 0 }}
                   style={styles.saveGradient}

@@ -15,7 +15,9 @@ import android.content.Intent
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Typeface
+import android.graphics.drawable.ClipDrawable
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -30,6 +32,7 @@ import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.SeekBar
 import android.widget.TextView
 import androidx.core.app.NotificationCompat
 import kotlin.math.abs
@@ -72,6 +75,8 @@ class PulseFloatingOverlayService : Service() {
     private var bubbleBg: GradientDrawable? = null
     private var nextTrackBtn: TextView? = null
     private var clearBtn: TextView? = null
+    private var songSeekBar: SeekBar? = null
+    private var isUserSeeking = false
 
     // Dimensions & State
     private var screenWidth = 0
@@ -701,7 +706,7 @@ class PulseFloatingOverlayService : Service() {
                 isCurrentlyPlaying = nextPlay
                 text = if (nextPlay) "⏸" else "▶"
                 (background as? GradientDrawable)?.setColor(
-                    if (nextPlay) Color.parseColor("#10B981") else Color.parseColor("#8B5CF6")
+                    if (nextPlay) Color.parseColor("#06B6D4") else Color.parseColor("#8B5CF6")
                 )
                 if (nextPlay) {
                     startVisualizerAnimation()
@@ -738,6 +743,82 @@ class PulseFloatingOverlayService : Service() {
         metaRow.addView(nextTrackBtn)
 
         nowPlayingCard.addView(metaRow)
+
+        // Interactive SeekBar / Scrubber (Drag with finger forward or back!)
+        songSeekBar = SeekBar(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                (22 * density).toInt()
+            ).apply {
+                topMargin = (6 * density).toInt()
+                bottomMargin = (2 * density).toInt()
+            }
+            max = 1000
+            progress = 0
+            setPadding((4 * density).toInt(), 0, (4 * density).toInt(), 0)
+
+            val bgTrack = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = (3 * density)
+                setColor(Color.parseColor("#262942"))
+                setSize(-1, (4 * density).toInt())
+            }
+
+            val fillTrack = ClipDrawable(
+                GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = (3 * density)
+                    colors = intArrayOf(
+                        Color.parseColor("#8B5CF6"), // Neon Violet
+                        Color.parseColor("#06B6D4")  // Electric Cyan
+                    )
+                    orientation = GradientDrawable.Orientation.LEFT_RIGHT
+                    setSize(-1, (4 * density).toInt())
+                },
+                Gravity.START,
+                ClipDrawable.HORIZONTAL
+            )
+
+            val progressDrawable = LayerDrawable(arrayOf(bgTrack, fillTrack)).apply {
+                setId(0, android.R.id.background)
+                setId(1, android.R.id.progress)
+            }
+            setProgressDrawable(progressDrawable)
+
+            val thumbDrawable = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                val tSize = (14 * density).toInt()
+                setSize(tSize, tSize)
+                setColor(Color.parseColor("#06B6D4"))
+                setStroke((2 * density).toInt(), Color.WHITE)
+            }
+            thumb = thumbDrawable
+
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: SeekBar?, prog: Int, fromUser: Boolean) {
+                    if (fromUser && totalDurationSec > 0) {
+                        val seekSec = (prog.toDouble() * totalDurationSec / 1000).toInt()
+                        currentPositionSec = seekSec
+                        updateTimeDisplay()
+                    }
+                }
+
+                override fun onStartTrackingTouch(sb: SeekBar?) {
+                    isUserSeeking = true
+                }
+
+                override fun onStopTrackingTouch(sb: SeekBar?) {
+                    isUserSeeking = false
+                    if (totalDurationSec > 0) {
+                        val seekSec = ((sb?.progress ?: 0).toDouble() * totalDurationSec / 1000).toInt()
+                        currentPositionSec = seekSec
+                        PulseOverlayModule.instance?.sendSeekTo(seekSec.toDouble())
+                        showStatus("Seeked to ${formatSeconds(seekSec)} ⏩", Color.parseColor("#38BDF8"))
+                    }
+                }
+            })
+        }
+        nowPlayingCard.addView(songSeekBar)
 
         // Row B: Live Time Elapsed & Duration (mm:ss / mm:ss) + Queue Badge
         val timeRow = LinearLayout(this).apply {
@@ -1155,7 +1236,7 @@ class PulseFloatingOverlayService : Service() {
         songArtistTextView?.text = if (artist.isNotEmpty()) artist else "Streaming audio"
         playPauseBtn?.text = if (isPlaying) "⏸" else "▶"
         (playPauseBtn?.background as? GradientDrawable)?.setColor(
-            if (isPlaying) Color.parseColor("#10B981") else Color.parseColor("#8B5CF6")
+            if (isPlaying) Color.parseColor("#06B6D4") else Color.parseColor("#8B5CF6")
         )
 
         // Sync bubble circle state: preserve cute anime character artwork, pulse glowing border!
@@ -1163,14 +1244,14 @@ class PulseFloatingOverlayService : Service() {
         if (resId == 0) {
             if (isPlaying) {
                 bubbleIconView?.setImageResource(android.R.drawable.ic_media_pause)
-                bubbleIconView?.setColorFilter(Color.parseColor("#10B981"))
+                bubbleIconView?.setColorFilter(Color.parseColor("#06B6D4"))
             } else {
                 bubbleIconView?.setImageResource(android.R.drawable.ic_media_play)
                 bubbleIconView?.setColorFilter(Color.parseColor("#C084FC"))
             }
         }
         if (isPlaying) {
-            bubbleBg?.setStroke((3.2f * density).toInt(), Color.parseColor("#10B981"))
+            bubbleBg?.setStroke((3.2f * density).toInt(), Color.parseColor("#06B6D4"))
         } else {
             bubbleBg?.setStroke((2.8f * density).toInt(), Color.parseColor("#8B5CF6"))
         }
@@ -1209,6 +1290,11 @@ class PulseFloatingOverlayService : Service() {
         val curStr = formatSeconds(currentPositionSec)
         val durStr = if (totalDurationSec > 0) formatSeconds(totalDurationSec) else "--:--"
         songTimeTextView?.text = "$curStr / $durStr"
+
+        if (!isUserSeeking && totalDurationSec > 0) {
+            val prog = ((currentPositionSec.toDouble() / totalDurationSec) * 1000).toInt()
+            songSeekBar?.progress = prog.coerceIn(0, 1000)
+        }
     }
 
     private fun formatSeconds(sec: Int): String {

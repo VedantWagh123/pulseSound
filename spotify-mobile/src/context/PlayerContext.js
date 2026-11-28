@@ -767,7 +767,7 @@ export const PlayerProvider = ({ children }) => {
     const gradients = [
       ['#EC4899', '#8B5CF6'],
       ['#3B82F6', '#1E1B4B'],
-      ['#10B981', '#064E3B'],
+      ['#06B6D4', '#155E75'],
       ['#F59E0B', '#B45309'],
       ['#8B5CF6', '#4C1D95'],
       ['#06B6D4', '#0E7490'],
@@ -2949,6 +2949,9 @@ export const PlayerProvider = ({ children }) => {
       },
       onNextTrack: () => {
         nextTrack();
+      },
+      onSeekTo: (posSec) => {
+        seekTo(Math.max(0, posSec * 1000));
       },
     });
     return () => unsub();

@@ -178,7 +178,7 @@ export const ProfileModal = () => {
             {currentUser?.preferences?.favoriteArtists?.length > 0 && (
               <View style={[styles.section, { paddingVertical: 14 }]}>
                 <View style={styles.sectionHeader}>
-                  <Ionicons name="sparkles" size={17} color="#34D399" />
+                  <Ionicons name="sparkles" size={17} color="#38BDF8" />
                   <Text style={styles.sectionTitle}>Your Curated Artists</Text>
                 </View>
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
@@ -190,14 +190,14 @@ export const ProfileModal = () => {
                         alignItems: 'center',
                         backgroundColor: 'rgba(16, 185, 129, 0.15)',
                         borderWidth: 1,
-                        borderColor: '#10B981',
+                        borderColor: '#06B6D4',
                         paddingHorizontal: 12,
                         paddingVertical: 6,
                         borderRadius: 14,
                         gap: 4,
                       }}
                     >
-                      <Ionicons name="checkmark-circle" size={14} color="#10B981" />
+                      <Ionicons name="checkmark-circle" size={14} color="#06B6D4" />
                       <Text style={{ color: '#FFFFFF', fontSize: 13, fontWeight: '700' }}>
                         {artist}
                       </Text>
@@ -349,10 +349,10 @@ export const ProfileModal = () => {
                     setIsProfileOpen(false);
                     if (setActiveTab) setActiveTab('downloads');
                   }}
-                  style={[styles.clearBtn, { borderColor: '#10B98150' }]}
+                  style={[styles.clearBtn, { borderColor: '#06B6D450' }]}
                 >
-                  <Ionicons name="arrow-forward" size={16} color="#10B981" />
-                  <Text style={[styles.clearBtnText, { color: '#10B981' }]}>Manage</Text>
+                  <Ionicons name="arrow-forward" size={16} color="#06B6D4" />
+                  <Text style={[styles.clearBtnText, { color: '#06B6D4' }]}>Manage</Text>
                 </TouchableOpacity>
               </View>
 

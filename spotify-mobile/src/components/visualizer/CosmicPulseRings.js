@@ -7,7 +7,7 @@ const SATELLITE_NODES = Array.from({ length: 12 }, (_, i) => ({
   id: i,
   angle: (i * 360) / 12,
   size: 4 + (i % 3) * 2,
-  color: ['#06B6D4', '#8B5CF6', '#EC4899', '#38BDF8', '#10B981'][i % 5],
+  color: ['#06B6D4', '#8B5CF6', '#EC4899', '#38BDF8', '#06B6D4'][i % 5],
 }));
 
 export const CosmicPulseRings = React.memo(({

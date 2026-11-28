@@ -187,8 +187,8 @@ export const SearchView = () => {
           <RefreshControl
             refreshing={Boolean(isSyncingBackend)}
             onRefresh={() => refreshBackendData(false)}
-            tintColor="#10B981"
-            colors={['#10B981', '#7C3AED']}
+            tintColor="#06B6D4"
+            colors={['#06B6D4', '#7C3AED']}
           />
         }
       >
@@ -966,7 +966,7 @@ const styles = StyleSheet.create({
     marginTop: 1,
   },
   ytBannerBadge: {
-    backgroundColor: '#10B981',
+    backgroundColor: '#06B6D4',
     paddingHorizontal: 8,
     paddingVertical: 3,
     borderRadius: 8,

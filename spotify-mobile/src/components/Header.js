@@ -891,7 +891,7 @@ const styles = StyleSheet.create({
     width: 10,
     height: 10,
     borderRadius: 5,
-    backgroundColor: '#10B981',
+    backgroundColor: '#06B6D4',
     borderWidth: 1.5,
     borderColor: '#090A0F',
   },

@@ -207,7 +207,7 @@ export const AuthScreen = () => {
 
         {successMsg && (
           <View style={styles.successBanner}>
-            <Ionicons name="checkmark-circle" size={18} color="#34D399" />
+            <Ionicons name="checkmark-circle" size={18} color="#38BDF8" />
             <Text style={styles.successText}>{successMsg}</Text>
           </View>
         )}

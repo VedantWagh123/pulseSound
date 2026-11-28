@@ -177,7 +177,7 @@ export const SongCard = ({ song, index, onRemove, queue, queueSource }) => {
             </Text>
             {isDownloaded ? (
               <View style={styles.downloadBadge}>
-                <Ionicons name="arrow-down-circle" size={13} color="#10B981" />
+                <Ionicons name="arrow-down-circle" size={13} color="#06B6D4" />
               </View>
             ) : isCached ? (
               <View style={styles.cachedBadge}>
@@ -225,10 +225,10 @@ export const SongCard = ({ song, index, onRemove, queue, queueSource }) => {
         >
           {isDownloading ? (
             <View style={styles.downloadingWrap}>
-              <ActivityIndicator size="small" color="#10B981" />
+              <ActivityIndicator size="small" color="#06B6D4" />
             </View>
           ) : isDownloaded ? (
-            <Ionicons name="checkmark-circle" size={19} color="#10B981" />
+            <Ionicons name="checkmark-circle" size={19} color="#06B6D4" />
           ) : isCached ? (
             <View style={styles.cachedIconWrap}>
               <Ionicons name="flash" size={16} color="#A855F7" />
