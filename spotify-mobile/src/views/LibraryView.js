@@ -17,6 +17,7 @@ import {
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { usePlayer } from '../context/PlayerContext';
+import { isMockOrLegacySong } from '../config/api';
 
 export const LibraryView = () => {
   const {
@@ -281,8 +282,8 @@ export const LibraryView = () => {
     }
   };
 
-  // Get liked songs objects
-  const likedSongs = songs.filter((s) => (likedSongIds || []).includes(s.id));
+  // Get liked songs objects (Excluding dead tracks)
+  const likedSongs = songs.filter((s) => !isMockOrLegacySong(s) && (likedSongIds || []).includes(s.id || s._id));
 
   // Filter playlists based on search query
   const filteredPlaylists = (playlists || []).filter((pl) =>
@@ -517,11 +518,13 @@ export const LibraryView = () => {
               <View style={styles.spotifyPublicList}>
                 {filteredPublicPlaylists.map((pl) => {
                   const songCount = Array.isArray(pl.songs)
-                    ? pl.songs.filter(Boolean).length
+                    ? pl.songs.filter(Boolean).filter((s) => !isMockOrLegacySong(s)).length
                     : Array.isArray(pl.songIds)
                     ? pl.songIds.length
                     : 0;
-                  const plSongs = Array.isArray(pl.songs) ? pl.songs.filter(Boolean) : [];
+                  const plSongs = Array.isArray(pl.songs)
+                    ? pl.songs.filter(Boolean).filter((s) => !isMockOrLegacySong(s))
+                    : [];
                   const firstSong = plSongs[0];
 
                   return (
@@ -672,8 +675,8 @@ export const LibraryView = () => {
                       <TouchableOpacity
                         onPress={() => {
                           const plSongs = (pl.songs && pl.songs.length > 0)
-                            ? pl.songs
-                            : songs.filter((s) => (pl.songIds || []).includes(s.id || s._id));
+                            ? pl.songs.filter((s) => !isMockOrLegacySong(s))
+                            : songs.filter((s) => !isMockOrLegacySong(s) && (pl.songIds || []).includes(s.id || s._id));
                           const firstSong = plSongs[0];
                           if (firstSong) {
                             playTrack(firstSong, { queue: plSongs, queueSource: `playlist:${pl._id || pl.id}` });

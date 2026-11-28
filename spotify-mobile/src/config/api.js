@@ -111,13 +111,16 @@ export const normalizeBackendAlbum = (album, index = 0) => {
   };
 };
 
-// Check whether a song is an obsolete predefined mock song or legacy test track
+// Check whether a song is an obsolete predefined mock song, legacy test track, or dead/unwanted direct YouTube stream
 export const isMockOrLegacySong = (s) => {
   if (!s || typeof s !== 'object') return true;
   const id = String(s._id || s.id || '').trim();
   const name = String(s.name || '').trim().toLowerCase();
   const desc = String(s.desc || '').trim().toLowerCase();
   const file = s.file;
+  const originalFile = s.originalFile;
+  const streamUrl96k = s.streamUrl96k;
+  const streamUrl128k = s.streamUrl128k;
 
   // Predefined mock song numeric IDs (0, 1, 2) or mock identifiers
   if (id === '0' || id === '1' || id === '2' || s.id === 0 || s.id === 1 || s.id === 2) return true;
@@ -143,6 +146,31 @@ export const isMockOrLegacySong = (s) => {
 
   // Predefined bundled asset number (from require('./song1.mp3'))
   if (typeof file === 'number') return true;
+
+  // DEAD / UNWANTED DIRECT YOUTUBE STREAMS (Non-Cloudinary, expired googlevideo links)
+  const fileStr = typeof file === 'string' ? file : '';
+  const origStr = typeof originalFile === 'string' ? originalFile : '';
+  const s96Str = typeof streamUrl96k === 'string' ? streamUrl96k : '';
+  const s128Str = typeof streamUrl128k === 'string' ? streamUrl128k : '';
+
+  const anyUrl = `${fileStr} ${origStr} ${s96Str} ${s128Str}`;
+
+  // If URL has googlevideo.com (the 50 dead YouTube songs with expired tokens)
+  if (anyUrl.includes('googlevideo.com')) {
+    return true;
+  }
+
+  // If track is marked as YouTube song but audio is NOT stored on Cloudinary and not a local file
+  const isCloudinary = anyUrl.includes('res.cloudinary.com') || anyUrl.includes('cloudinary.com');
+  const isLocalFile = fileStr.startsWith('file://') || fileStr.startsWith('/');
+  if (Boolean(s.isYoutubeSong || s.youtubeVideoId) && !isCloudinary && !isLocalFile) {
+    return true;
+  }
+
+  // Any raw YouTube link as audio file that is not hosted on Cloudinary
+  if ((anyUrl.includes('youtube.com') || anyUrl.includes('youtu.be')) && !isCloudinary && !isLocalFile) {
+    return true;
+  }
 
   return false;
 };
@@ -213,10 +241,13 @@ export const normalizeBackendPlaylist = (pl, index = 0) => {
   const color = pl.bgColour || pl.bgColor || '#7C3AED';
 
   const processedSongs = Array.isArray(pl.songs)
-    ? pl.songs.filter(Boolean).map((s, idx) => {
-        if (!s || typeof s !== 'object') return s;
-        return normalizeBackendSong(s, idx);
-      })
+    ? pl.songs
+        .filter(Boolean)
+        .map((s, idx) => {
+          if (!s || typeof s !== 'object') return s;
+          return normalizeBackendSong(s, idx);
+        })
+        .filter((s) => !isMockOrLegacySong(s))
     : [];
 
   const songIds = processedSongs.map((s) => (s && typeof s === 'object' ? s._id || s.id : s));

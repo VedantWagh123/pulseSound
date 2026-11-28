@@ -434,8 +434,18 @@ export const PlayerProvider = ({ children }) => {
               AsyncStorage.setItem('@pulse_sound_cached_catalogue', JSON.stringify(parsedCat)).catch(() => {});
             }
             if (Array.isArray(parsedCat.playlists) && parsedCat.playlists.length > 0) {
-              setPublicPlaylists(parsedCat.playlists);
-              publicPlaylistsRef.current = parsedCat.playlists;
+              const cleanCachedPlaylists = parsedCat.playlists.map((pl) => {
+                const cleanPlSongs = Array.isArray(pl.songs) ? pl.songs.filter((s) => !isMockOrLegacySong(s)) : [];
+                return {
+                  ...pl,
+                  songs: cleanPlSongs,
+                  songIds: cleanPlSongs.map((s) => (s && typeof s === 'object' ? s._id || s.id : s)),
+                };
+              });
+              setPublicPlaylists(cleanCachedPlaylists);
+              publicPlaylistsRef.current = cleanCachedPlaylists;
+              parsedCat.playlists = cleanCachedPlaylists;
+              AsyncStorage.setItem('@pulse_sound_cached_catalogue', JSON.stringify(parsedCat)).catch(() => {});
             }
           }
         }
@@ -448,6 +458,8 @@ export const PlayerProvider = ({ children }) => {
           const parsedTrack = JSON.parse(rawLastTrack);
           if (parsedTrack && !isMockOrLegacySong(parsedTrack)) {
             setCurrentTrack((curr) => curr || parsedTrack);
+          } else {
+            AsyncStorage.removeItem('@pulse_sound_last_played_track').catch(() => {});
           }
         }
       } catch (_) {}
@@ -887,7 +899,15 @@ export const PlayerProvider = ({ children }) => {
           reconcileDownloads(),
         ]);
         if (isSubscribed) {
-          setDownloadedSongs(verified);
+          const cleanVerified = {};
+          if (verified && typeof verified === 'object') {
+            Object.entries(verified).forEach(([k, s]) => {
+              if (s && !isMockOrLegacySong(s)) {
+                cleanVerified[k] = s;
+              }
+            });
+          }
+          setDownloadedSongs(cleanVerified);
           setCachedSongIds(cIds);
 
           const [stats, cStats, cacheIdx, settings] = await Promise.all([

@@ -16,6 +16,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { usePlayer } from '../context/PlayerContext';
 import { SongCard } from '../components/SongCard';
+import { isMockOrLegacySong } from '../config/api';
 
 export const SearchView = () => {
   const {
@@ -153,16 +154,18 @@ export const SearchView = () => {
     addToHistory(term);
   };
 
-  // Filter songs
+  // Filter songs (Exclude dead/unwanted direct YouTube streams)
   const searchResults =
     query.trim() === ''
       ? []
-      : songs.filter(
-          (s) =>
-            s.name.toLowerCase().includes(query.toLowerCase()) ||
-            (s.album && s.album.toLowerCase().includes(query.toLowerCase())) ||
-            (s.desc && s.desc.toLowerCase().includes(query.toLowerCase()))
-        );
+      : songs
+          .filter((s) => !isMockOrLegacySong(s))
+          .filter(
+            (s) =>
+              s.name.toLowerCase().includes(query.toLowerCase()) ||
+              (s.album && s.album.toLowerCase().includes(query.toLowerCase())) ||
+              (s.desc && s.desc.toLowerCase().includes(query.toLowerCase()))
+          );
 
   // Matching albums
   const matchingAlbums =

@@ -15,6 +15,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { usePlayer } from '../context/PlayerContext';
 import { SongCard } from './SongCard';
+import { isMockOrLegacySong } from '../config/api';
 
 export const AlbumModal = () => {
   const { selectedAlbum, setSelectedAlbum, songs, playTrack, downloadPlaylistPacks } = usePlayer();
@@ -23,12 +24,13 @@ export const AlbumModal = () => {
 
   if (!selectedAlbum) return null;
 
-  // Filter songs for this album or fallback to all songs
-  const albumSongs = songs.filter((s) => {
+  // Filter songs for this album or fallback to all songs (Excluding dead tracks)
+  const cleanSongs = (songs || []).filter((s) => !isMockOrLegacySong(s));
+  const albumSongs = cleanSongs.filter((s) => {
     if (!s.album || !selectedAlbum.name) return false;
     return s.album.trim().toLowerCase() === selectedAlbum.name.trim().toLowerCase();
   });
-  const displaySongs = albumSongs.length > 0 ? albumSongs : songs;
+  const displaySongs = albumSongs.length > 0 ? albumSongs : cleanSongs;
 
   const handlePlayAll = () => {
     if (displaySongs.length > 0) {

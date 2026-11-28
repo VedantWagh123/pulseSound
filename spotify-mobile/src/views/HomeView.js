@@ -261,7 +261,9 @@ export const HomeView = () => {
             contentContainerStyle={styles.horizontalScroll}
           >
             {publicPlaylists.map((pl) => {
-              const sCount = Array.isArray(pl.songs) ? pl.songs.filter(Boolean).length : 0;
+              const sCount = Array.isArray(pl.songs)
+                ? pl.songs.filter(Boolean).filter((s) => !isMockOrLegacySong(s)).length
+                : 0;
               return (
                 <TouchableOpacity
                   key={pl._id || pl.id}

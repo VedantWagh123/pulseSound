@@ -17,6 +17,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { usePlayer } from '../context/PlayerContext';
 import { SongCard } from './SongCard';
+import { isMockOrLegacySong } from '../config/api';
 
 export const PlaylistModal = () => {
   const {
@@ -44,25 +45,28 @@ export const PlaylistModal = () => {
   const isLikedSpecial = selectedPlaylist.id === 'liked-songs-special';
   const isPublicOrCurated = Boolean(selectedPlaylist.isPublic || selectedPlaylist.isCurated);
 
-  // Get raw songs belonging to this playlist
+  // Get raw songs belonging to this playlist (Strictly filter out unwanted/dead YouTube tracks)
   let rawSongList = [];
   if (isLikedSpecial) {
-    rawSongList = songs.filter((s) => likedSongIds.includes(s.id || s._id));
+    rawSongList = songs.filter((s) => !isMockOrLegacySong(s) && likedSongIds.includes(s.id || s._id));
   } else if (Array.isArray(selectedPlaylist.songs) && selectedPlaylist.songs.filter(Boolean).length > 0) {
-    const validSongs = selectedPlaylist.songs.filter(Boolean);
+    const validSongs = selectedPlaylist.songs.filter(Boolean).filter((s) => !isMockOrLegacySong(s));
     if (typeof validSongs[0] === 'object' && (validSongs[0].name || validSongs[0].file)) {
       rawSongList = validSongs;
     } else {
       const targetIds = validSongs.map((s) => String(typeof s === 'object' ? (s._id || s.id) : s));
-      rawSongList = songs.filter((s) => targetIds.includes(String(s._id || s.id)));
+      rawSongList = songs.filter((s) => !isMockOrLegacySong(s) && targetIds.includes(String(s._id || s.id)));
     }
   } else if (Array.isArray(selectedPlaylist.songIds) && selectedPlaylist.songIds.length > 0) {
     const targetIds = selectedPlaylist.songIds.map((id) => String(id));
-    rawSongList = songs.filter((s) => targetIds.includes(String(s.id || s._id)));
+    rawSongList = songs.filter((s) => !isMockOrLegacySong(s) && targetIds.includes(String(s.id || s._id)));
   }
 
-  // Ensure every song has up-to-date image, video, streamUrl from global synced songs
-  const playlistSongList = rawSongList.filter(Boolean).map((ps) => {
+  // Ensure every song has up-to-date image, video, streamUrl from global synced songs and is not dead
+  const playlistSongList = rawSongList
+    .filter(Boolean)
+    .filter((s) => !isMockOrLegacySong(s))
+    .map((ps) => {
     if (!ps) return ps;
     const psId = ps._id || ps.id;
     const match = songs.find(
