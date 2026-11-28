@@ -27,23 +27,21 @@
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "permissions": [
+        "INTERNET",
+        "ACCESS_NETWORK_STATE",
         "WAKE_LOCK",
         "FOREGROUND_SERVICE",
-        "FOREGROUND_SERVICE_MICROPHONE",
+        "FOREGROUND_SERVICE_MEDIA_PLAYBACK",
         "SYSTEM_ALERT_WINDOW",
-        "RECORD_AUDIO",
         "POST_NOTIFICATIONS",
-        "android.permission.RECORD_AUDIO",
-        "android.permission.MODIFY_AUDIO_SETTINGS",
         "android.permission.FOREGROUND_SERVICE",
         "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"
-      ]
+      ],
     },
     "web": {
       "favicon": "./assets/favicon.png"
     },
     "plugins": [
-      "./plugins/withPulseOverlay.js",
       [
         "expo-audio",
         {
@@ -65,7 +63,8 @@
           "photosPermission": "Allow Pulse Sound to save audio files to your device.",
           "savePhotosPermission": "Allow Pulse Sound to save audio files to your device."
         }
-      ]
+      ],
+      "./plugins/withPulseOverlay.js"
     ],
     "extra": {
       "eas": {

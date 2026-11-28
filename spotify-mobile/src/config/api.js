@@ -21,36 +21,23 @@ export const getCandidateHosts = () => {
   const list = [];
   const isDev = typeof __DEV__ !== 'undefined' ? Boolean(__DEV__) : false;
 
-  if (isDev) {
-    // 1. Host where Expo bundle was loaded from (exact developer machine IP)
-    if (expoHost) {
-      list.push(`http://${expoHost}:4000`);
-    }
+  // 1. Current Machine IP on local Wi-Fi (Ultra-fast direct connection for phone & local dev)
+  list.push('http://10.92.55.4:4000');
 
-    // 2. Active Metro LAN IP (Development Machine Wi-Fi)
-    list.push('http://10.92.55.4:4000');
-
-    // 3. Android Emulator loopback
-    if (Platform.OS === 'android') {
-      list.push('http://10.0.2.2:4000');
-    }
-
-    // 4. Primary Cloud Production Server (Render)
-    list.push('https://pulsesound.onrender.com');
-  } else {
-    // STANDALONE APK / PRODUCTION BUILD (EAS / Release APK):
-    // Prioritize Cloud Production Server so the APK functions reliably anywhere on mobile data / external Wi-Fi
-    list.push('https://pulsesound.onrender.com');
-    if (expoHost) {
-      list.push(`http://${expoHost}:4000`);
-    }
-    list.push('http://10.92.55.4:4000');
-    if (Platform.OS === 'android') {
-      list.push('http://10.0.2.2:4000');
-    }
+  // 2. Metro host if different and not an emulator loopback
+  if (expoHost && expoHost !== '10.92.55.4' && expoHost !== '10.0.2.2' && expoHost !== 'localhost') {
+    list.push(`http://${expoHost}:4000`);
   }
 
-  // Localhost ONLY for Web / Simulator / Desktop - NEVER for physical Android (avoids java.net.ConnectException)
+  // 3. Primary Cloud Production Server (Render fallback)
+  list.push('https://pulsesound.onrender.com');
+
+  // Emulator loopback ONLY if running in an Android Studio emulator during active dev
+  if (isDev && Platform.OS === 'android') {
+    list.push('http://10.0.2.2:4000');
+  }
+
+  // Localhost ONLY for Web / Simulator / Desktop - NEVER for physical Android
   if (Platform.OS !== 'android') {
     list.push('http://localhost:4000');
   }
@@ -60,12 +47,16 @@ export const getCandidateHosts = () => {
 
 let cachedWorkingHost = null;
 
-// Immediately restore last working host from AsyncStorage
+// Immediately restore last working host from AsyncStorage, purging stale emulator loopbacks
 try {
   AsyncStorage.getItem('@pulse_cached_working_host')
     .then((saved) => {
       if (saved && typeof saved === 'string' && saved.startsWith('http')) {
-        cachedWorkingHost = saved;
+        if (!saved.includes('10.0.2.2') && !saved.includes('localhost') && !saved.includes('127.0.0.1')) {
+          cachedWorkingHost = saved;
+        } else {
+          AsyncStorage.removeItem('@pulse_cached_working_host').catch(() => {});
+        }
       }
     })
     .catch(() => {});
@@ -73,6 +64,9 @@ try {
 
 export const setWorkingHost = (host) => {
   if (host && typeof host === 'string') {
+    if (host.includes('10.0.2.2') || host.includes('localhost') || host.includes('127.0.0.1')) {
+      return; // Never persist emulator or loopback as working host on physical device
+    }
     cachedWorkingHost = host;
     try {
       AsyncStorage.setItem('@pulse_cached_working_host', host).catch(() => {});
@@ -620,9 +614,11 @@ export const resolveYouTubeTrack = async (url) => {
           msg.includes('failed to connect') ||
           msg.includes('Network request failed') ||
           msg.includes('ECONNREFUSED') ||
+          msg.includes('CLEARTEXT') ||
+          msg.includes('UnknownServiceException') ||
           msg.includes('localhost')
         ) {
-          lastError = 'Stream server is waking up. Please check your connection and try again.';
+          lastError = 'Connecting to stream server... Please ensure backend is running and phone is connected.';
         } else {
           lastError = msg;
         }

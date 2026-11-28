@@ -17,7 +17,20 @@ const withPulseOverlayManifest = (config) => {
       manifest['uses-permission'] = [];
     }
 
-    const permissions = [
+    // 1. Remove dangerous permissions that trigger Google Play Protect "Harmful App / Audio Spyware" warnings
+    manifest['uses-permission'] = manifest['uses-permission'].filter((p) => {
+      const name = p.$['android:name'] || '';
+      return (
+        !name.includes('RECORD_AUDIO') &&
+        !name.includes('MICROPHONE') &&
+        !name.includes('MODIFY_AUDIO_SETTINGS')
+      );
+    });
+
+    // 2. Ensure only legitimate music streaming & overlay permissions are declared
+    const safePermissions = [
+      'android.permission.INTERNET',
+      'android.permission.ACCESS_NETWORK_STATE',
       'android.permission.SYSTEM_ALERT_WINDOW',
       'android.permission.FOREGROUND_SERVICE',
       'android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK',
@@ -25,7 +38,7 @@ const withPulseOverlayManifest = (config) => {
       'android.permission.WAKE_LOCK',
     ];
 
-    permissions.forEach((perm) => {
+    safePermissions.forEach((perm) => {
       const exists = manifest['uses-permission'].some(
         (p) => p.$['android:name'] === perm
       );
@@ -38,6 +51,14 @@ const withPulseOverlayManifest = (config) => {
 
     const application = manifest.application?.[0];
     if (application) {
+      if (!application.$) {
+        application.$ = {};
+      }
+
+      // Explicitly allow cleartext HTTP communication for local streaming & APIs (fixes java.net.UnknownServiceException)
+      application.$['android:usesCleartextTraffic'] = 'true';
+      application.$['android:networkSecurityConfig'] = '@xml/network_security_config';
+
       if (!application.service) {
         application.service = [];
       }
@@ -57,7 +78,6 @@ const withPulseOverlayManifest = (config) => {
           },
         });
       } else {
-        // Ensure foregroundServiceType is mediaPlayback
         const existing = application.service.find(
           (s) => s.$['android:name'] === serviceName || s.$['android:name'] === '.PulseFloatingOverlayService'
         );
@@ -110,6 +130,31 @@ const withPulseOverlayNativeFiles = (config) => {
           }
         });
       }
+
+      // Generate network_security_config.xml to permanently allow cleartext HTTP communication on all devices
+      const resXmlDir = path.join(projectRoot, 'android', 'app', 'src', 'main', 'res', 'xml');
+      if (!fs.existsSync(resXmlDir)) {
+        fs.mkdirSync(resXmlDir, { recursive: true });
+      }
+
+      const networkConfigContent = `<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="user" />
+        </trust-anchors>
+    </base-config>
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="true">10.92.55.4</domain>
+        <domain includeSubdomains="true">10.0.2.2</domain>
+        <domain includeSubdomains="true">localhost</domain>
+        <domain includeSubdomains="true">127.0.0.1</domain>
+    </domain-config>
+</network-security-config>
+`;
+      fs.writeFileSync(path.join(resXmlDir, 'network_security_config.xml'), networkConfigContent, 'utf8');
+      console.log('[withPulseOverlay] Generated network_security_config.xml with cleartextTrafficPermitted=true');
 
       return config;
     },
