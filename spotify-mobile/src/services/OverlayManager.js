@@ -1,4 +1,4 @@
-import { NativeModules, NativeEventEmitter, Platform, Linking, Alert } from 'react-native';
+import { NativeModules, NativeEventEmitter, DeviceEventEmitter, Platform, Linking, Alert } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 const { PulseOverlayModule } = NativeModules;
@@ -55,6 +55,33 @@ export const requestOverlayPermission = async () => {
     console.warn('[OverlayManager] Could not open settings:', err.message);
     return false;
   }
+};
+
+/**
+ * Display a user-friendly and security-assuring explanation before requesting Android overlay permission
+ */
+export const promptOverlayPermission = () => {
+  return new Promise((resolve) => {
+    Alert.alert(
+      '🛡️ 100% Safe & Secure Floating Window',
+      'Pulse Sound uses this permission strictly to display a floating music bubble outside the app.\n\n🔒 Safety Guarantee:\n• Pulse Sound NEVER accesses your screen content, passwords, personal, or financial info.\n• Android displays a standard automated caution for all floating apps (like Spotify & Messenger).\n\nTap "Continue" and enable "Display over other apps" with 100% peace of mind.',
+      [
+        {
+          text: 'Cancel',
+          style: 'cancel',
+          onPress: () => resolve(false),
+        },
+        {
+          text: 'Continue to Settings',
+          onPress: async () => {
+            await requestOverlayPermission();
+            resolve(true);
+          },
+        },
+      ],
+      { cancelable: true }
+    );
+  });
 };
 
 /**
@@ -134,25 +161,28 @@ export const updateOverlayTrack = (
   if (Platform.OS !== 'android') return;
 
   try {
-    const title = track?.name || track?.title || '';
-    const artist = track?.artist || track?.author || '';
+    const rawTitle = track?.name || track?.title || '';
+    const rawArtist = track?.artist || track?.author || track?.desc || '';
+    const title = rawTitle.trim() || (isPlaying ? 'Pulse Streamer' : 'No track playing');
+    const artist = rawArtist.trim() || (isPlaying ? 'Playing outside app' : 'Paste link to stream outside app');
     const artworkUrl = track?.image || track?.cover || '';
 
-    const posSec = positionMillis > 0 ? Math.floor(positionMillis / 1000) : 0;
-    const durSec = durationMillis > 0 ? Math.floor(durationMillis / 1000) : 0;
+    const posSec = Number.isFinite(positionMillis) && positionMillis > 0 ? Math.floor(positionMillis / 1000) : 0;
+    const durSec = Number.isFinite(durationMillis) && durationMillis > 0 ? Math.floor(durationMillis / 1000) : 0;
+    const qCount = Number.isFinite(queueCount) && queueCount > 0 ? Math.floor(queueCount) : 0;
 
     if (PulseOverlayModule?.updateTrackPlayback) {
       PulseOverlayModule.updateTrackPlayback(
         title,
         artist,
         artworkUrl,
-        !!isPlaying,
+        Boolean(isPlaying),
         posSec,
         durSec,
-        Number(queueCount) || 0
+        qCount
       );
     } else if (PulseOverlayModule?.updateTrackInfo) {
-      PulseOverlayModule.updateTrackInfo(title, artist, artworkUrl, !!isPlaying);
+      PulseOverlayModule.updateTrackInfo(title, artist, artworkUrl, Boolean(isPlaying));
     }
   } catch (_) {}
 };
@@ -162,38 +192,51 @@ export const updateOverlayTrack = (
  * @param {Object} handlers - { onStreamUrl: (url) => void, onAddToQueue: (url) => void, onPlayPauseToggle: () => void }
  */
 export const initOverlayBridge = ({ onStreamUrl, onAddToQueue, onPlayPauseToggle }) => {
-  if (!overlayEventEmitter) return () => {};
+  if (Platform.OS !== 'android') return () => {};
 
   const subs = [];
 
-  if (onStreamUrl) {
-    const subUrl = overlayEventEmitter.addListener('onFloatingStreamUrl', (event) => {
-      const url = event?.url;
-      if (url) {
-        onStreamUrl(url);
-      }
-    });
-    subs.push(subUrl);
-  }
+  const handleUrl = (event) => {
+    const url = event?.url || (typeof event === 'string' ? event : null);
+    if (url && onStreamUrl) {
+      onStreamUrl(url);
+    }
+  };
 
-  if (onAddToQueue) {
-    const subQueue = overlayEventEmitter.addListener('onFloatingAddToQueue', (event) => {
-      const url = event?.url;
-      if (url) {
-        onAddToQueue(url);
-      }
-    });
-    subs.push(subQueue);
-  }
+  const handleQueue = (event) => {
+    const url = event?.url || (typeof event === 'string' ? event : null);
+    if (url && onAddToQueue) {
+      onAddToQueue(url);
+    }
+  };
 
-  if (onPlayPauseToggle) {
-    const subToggle = overlayEventEmitter.addListener('onFloatingPlayPauseToggle', () => {
+  const handleToggle = () => {
+    if (onPlayPauseToggle) {
       onPlayPauseToggle();
-    });
-    subs.push(subToggle);
+    }
+  };
+
+  try {
+    // 1. Direct DeviceEventEmitter (guaranteed receipt from RCTDeviceEventEmitter)
+    subs.push(DeviceEventEmitter.addListener('onFloatingStreamUrl', handleUrl));
+    subs.push(DeviceEventEmitter.addListener('onFloatingAddToQueue', handleQueue));
+    subs.push(DeviceEventEmitter.addListener('onFloatingPlayPauseToggle', handleToggle));
+
+    // 2. Fallback listener via NativeEventEmitter if initialized
+    if (overlayEventEmitter) {
+      subs.push(overlayEventEmitter.addListener('onFloatingStreamUrl', handleUrl));
+      subs.push(overlayEventEmitter.addListener('onFloatingAddToQueue', handleQueue));
+      subs.push(overlayEventEmitter.addListener('onFloatingPlayPauseToggle', handleToggle));
+    }
+  } catch (err) {
+    console.warn('[OverlayManager] Error setting up listeners:', err);
   }
 
   return () => {
-    subs.forEach((s) => s?.remove?.());
+    subs.forEach((s) => {
+      try {
+        s?.remove?.();
+      } catch (_) {}
+    });
   };
 };

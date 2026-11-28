@@ -68,6 +68,8 @@ class PulseFloatingOverlayService : Service() {
     private var waveBar4: View? = null
     private var waveAnimator: ValueAnimator? = null
     private var bubblePulseAnimator: ObjectAnimator? = null
+    private var bubbleIconView: ImageView? = null
+    private var bubbleBg: GradientDrawable? = null
 
     // Dimensions & State
     private var screenWidth = 0
@@ -289,7 +291,7 @@ class PulseFloatingOverlayService : Service() {
             alpha = 0.90f
             elevation = (16 * density)
 
-            val bg = GradientDrawable().apply {
+            bubbleBg = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
                 colors = intArrayOf(
                     Color.parseColor("#17182B"),
@@ -299,10 +301,10 @@ class PulseFloatingOverlayService : Service() {
                 gradientRadius = bubbleSize * 0.85f
                 setStroke((2.5f * density).toInt(), Color.parseColor("#9333EA"))
             }
-            background = bg
+            background = bubbleBg
 
             // Inner Music Play Icon
-            val iconView = ImageView(context).apply {
+            bubbleIconView = ImageView(context).apply {
                 setImageResource(android.R.drawable.ic_media_play)
                 setColorFilter(Color.parseColor("#C084FC"))
                 val pad = (16 * density).toInt()
@@ -313,7 +315,7 @@ class PulseFloatingOverlayService : Service() {
                     Gravity.CENTER
                 )
             }
-            addView(iconView)
+            addView(bubbleIconView)
         }
 
         rootView?.addView(bubbleContainer)
@@ -659,6 +661,19 @@ class PulseFloatingOverlayService : Service() {
                 setColor(Color.parseColor("#8B5CF6"))
             }
             setOnClickListener {
+                val nextPlay = !isCurrentlyPlaying
+                isCurrentlyPlaying = nextPlay
+                text = if (nextPlay) "⏸" else "▶"
+                (background as? GradientDrawable)?.setColor(
+                    if (nextPlay) Color.parseColor("#10B981") else Color.parseColor("#8B5CF6")
+                )
+                if (nextPlay) {
+                    startVisualizerAnimation()
+                    startPulseAnimation()
+                } else {
+                    stopVisualizerAnimation()
+                    stopPulseAnimation()
+                }
                 PulseOverlayModule.instance?.sendPlayPauseToggle()
             }
         }
@@ -1040,13 +1055,22 @@ class PulseFloatingOverlayService : Service() {
             urlEditText?.setText("")
         } else {
             showStatus("Resolving stream & playing... 🎶", Color.parseColor("#A855F7"))
+
+            // Instant optimistic visual feedback in expanded card
+            songTitleTextView?.text = "Resolving YouTube audio..."
+            songArtistTextView?.text = "Fetching high-speed stream..."
+            playPauseBtn?.text = "⏳"
+            (playPauseBtn?.background as? GradientDrawable)?.setColor(Color.parseColor("#8B5CF6"))
+            startVisualizerAnimation()
+            startPulseAnimation()
+
             PulseOverlayModule.instance?.sendStreamUrl(targetUrl)
-            // Smoothly collapse after 1.2s so user can view other apps while audio starts
+            // Smoothly collapse after 3.0s so user has time to see confirmation
             mainHandler.postDelayed({
                 if (isExpanded) {
                     collapseToBubble()
                 }
-            }, 1200)
+            }, 3000)
         }
     }
 
@@ -1074,6 +1098,17 @@ class PulseFloatingOverlayService : Service() {
         (playPauseBtn?.background as? GradientDrawable)?.setColor(
             if (isPlaying) Color.parseColor("#10B981") else Color.parseColor("#8B5CF6")
         )
+
+        // Sync bubble circle state
+        if (isPlaying) {
+            bubbleIconView?.setImageResource(android.R.drawable.ic_media_pause)
+            bubbleIconView?.setColorFilter(Color.parseColor("#10B981"))
+            bubbleBg?.setStroke((3f * density).toInt(), Color.parseColor("#10B981"))
+        } else {
+            bubbleIconView?.setImageResource(android.R.drawable.ic_media_play)
+            bubbleIconView?.setColorFilter(Color.parseColor("#C084FC"))
+            bubbleBg?.setStroke((2.5f * density).toInt(), Color.parseColor("#9333EA"))
+        }
 
         if (positionSec >= 0) {
             currentPositionSec = positionSec.toInt()

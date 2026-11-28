@@ -2858,6 +2858,13 @@ export const PlayerProvider = ({ children }) => {
     const unsub = initOverlayBridge({
       onStreamUrl: async (url) => {
         try {
+          updateOverlayTrack(
+            { name: 'Resolving YouTube stream...', artist: 'Please wait...', image: '' },
+            true,
+            0,
+            0,
+            Array.isArray(activeQueue) ? activeQueue.length : 0
+          );
           const res = await resolveYouTubeTrack(url);
           if (res && res.success && res.song) {
             playTrack(res.song);
@@ -2866,6 +2873,14 @@ export const PlayerProvider = ({ children }) => {
               true,
               0,
               parseDurationToMillis(res.song.duration),
+              Array.isArray(activeQueue) ? activeQueue.length : 0
+            );
+          } else {
+            updateOverlayTrack(
+              { name: 'Stream resolve failed', artist: 'Please check link', image: '' },
+              false,
+              0,
+              0,
               Array.isArray(activeQueue) ? activeQueue.length : 0
             );
           }

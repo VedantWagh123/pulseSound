@@ -171,9 +171,7 @@ export const MiniPlayer = () => {
                   </Text>
                   <Text style={styles.timeDividerText}>/</Text>
                   <Text style={styles.timeRemainingText}>
-                    {playbackDuration > playbackPosition
-                      ? `-${formatTime ? formatTime(playbackDuration - playbackPosition) : '0:00'}`
-                      : formatTime ? formatTime(playbackDuration || 0) : '0:00'}
+                    {formatTime ? formatTime(playbackDuration || 0) : '0:00'}
                   </Text>
                 </View>
               </View>

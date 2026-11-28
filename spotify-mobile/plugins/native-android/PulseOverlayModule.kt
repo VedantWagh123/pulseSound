@@ -90,9 +90,14 @@ class PulseOverlayModule(private val reactContext: ReactApplicationContext) :
     }
 
     @ReactMethod
-    fun updateTrackInfo(title: String, artist: String, artworkUrl: String, isPlaying: Boolean, promise: Promise) {
+    fun updateTrackInfo(title: String?, artist: String?, artworkUrl: String?, isPlaying: Boolean?, promise: Promise) {
         try {
-            PulseFloatingOverlayService.updateTrackInfo(title, artist, artworkUrl, isPlaying)
+            PulseFloatingOverlayService.updateTrackInfo(
+                title ?: "Pulse Streamer",
+                artist ?: "Streaming audio",
+                artworkUrl ?: "",
+                isPlaying ?: false
+            )
             promise.resolve(true)
         } catch (e: Exception) {
             promise.reject("UPDATE_TRACK_ERROR", e.message)
@@ -101,24 +106,24 @@ class PulseOverlayModule(private val reactContext: ReactApplicationContext) :
 
     @ReactMethod
     fun updateTrackPlayback(
-        title: String,
-        artist: String,
-        artworkUrl: String,
-        isPlaying: Boolean,
-        positionSec: Double,
-        durationSec: Double,
-        queueCount: Double,
+        title: String?,
+        artist: String?,
+        artworkUrl: String?,
+        isPlaying: Boolean?,
+        positionSec: Double?,
+        durationSec: Double?,
+        queueCount: Double?,
         promise: Promise
     ) {
         try {
             PulseFloatingOverlayService.updateTrackPlayback(
-                title,
-                artist,
-                artworkUrl,
-                isPlaying,
-                positionSec,
-                durationSec,
-                queueCount.toInt()
+                title ?: "Pulse Streamer",
+                artist ?: "Streaming audio",
+                artworkUrl ?: "",
+                isPlaying ?: false,
+                positionSec ?: 0.0,
+                durationSec ?: 0.0,
+                (queueCount ?: 0.0).toInt()
             )
             promise.resolve(true)
         } catch (e: Exception) {
@@ -166,8 +171,8 @@ class PulseOverlayModule(private val reactContext: ReactApplicationContext) :
 
     // Required by React Native NativeEventEmitter
     @ReactMethod
-    fun addListener(type: String) {}
+    fun addListener(type: String?) {}
 
     @ReactMethod
-    fun removeListeners(count: Int) {}
+    fun removeListeners(count: Double?) {}
 }

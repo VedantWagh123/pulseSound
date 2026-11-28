@@ -10,6 +10,7 @@ import { isMockOrLegacySong } from '../config/api';
 import {
   canDrawOverlays,
   requestOverlayPermission,
+  promptOverlayPermission,
   startSystemOverlay,
   stopSystemOverlay,
   isSystemOverlayRunning,
@@ -165,19 +166,8 @@ export const HomeView = () => {
     } else {
       const hasPerm = await canDrawOverlays();
       if (!hasPerm) {
-        Alert.alert(
-          'Display Over Other Apps Permission',
-          'To show the floating window over YouTube, WhatsApp, and other apps, please enable "Display over other apps" in Android settings.',
-          [
-            { text: 'Cancel', style: 'cancel' },
-            {
-              text: 'Open Settings',
-              onPress: async () => {
-                await requestOverlayPermission();
-              },
-            },
-          ]
-        );
+        const grantedOrOpened = await promptOverlayPermission();
+        if (!grantedOrOpened) return;
         return;
       }
       const res = await startSystemOverlay();
@@ -187,7 +177,7 @@ export const HomeView = () => {
           showInAppToast('Floating window active on your screen! ✨', 'success');
         }
       } else if (res && res.reason === 'permission_required') {
-        await requestOverlayPermission();
+        await promptOverlayPermission();
       } else if (res && res.message && showInAppToast) {
         showInAppToast(res.message, 'info');
       }
