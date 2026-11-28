@@ -347,12 +347,16 @@ class PulseFloatingOverlayService : Service() {
             visibility = View.GONE
             elevation = (28 * density)
 
-            // Aesthetic Dark Glassmorphic Card Background
+            // Aesthetic Deep Glassmorphic Card Background
             val cardBg = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                cornerRadius = 20 * density
-                setColor(Color.parseColor("#12131F"))
-                setStroke((1.5f * density).toInt(), Color.parseColor("#2E3048"))
+                cornerRadius = 22 * density
+                colors = intArrayOf(
+                    Color.parseColor("#121426"),
+                    Color.parseColor("#0C0E1B")
+                )
+                orientation = GradientDrawable.Orientation.TOP_BOTTOM
+                setStroke((1.5f * density).toInt(), Color.parseColor("#383C66"))
             }
             background = cardBg
             layoutParams = FrameLayout.LayoutParams(cardWidth, FrameLayout.LayoutParams.WRAP_CONTENT)
@@ -613,12 +617,16 @@ class PulseFloatingOverlayService : Service() {
         // 7. Now Playing & Live Timeline Card
         val nowPlayingCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            val padInner = (10 * density).toInt()
+            val padInner = (12 * density).toInt()
             setPadding(padInner, padInner, padInner, padInner)
             background = GradientDrawable().apply {
-                cornerRadius = 12 * density
-                setColor(Color.parseColor("#181928"))
-                setStroke((1 * density).toInt(), Color.parseColor("#2A2D44"))
+                cornerRadius = 14 * density
+                colors = intArrayOf(
+                    Color.parseColor("#171A30"),
+                    Color.parseColor("#101222")
+                )
+                orientation = GradientDrawable.Orientation.TOP_BOTTOM
+                setStroke((1 * density).toInt(), Color.parseColor("#2E3354"))
             }
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -695,7 +703,7 @@ class PulseFloatingOverlayService : Service() {
             textSize = 14f
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
-            val btnSize = (36 * density).toInt()
+            val btnSize = (38 * density).toInt()
             layoutParams = LinearLayout.LayoutParams(btnSize, btnSize)
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
@@ -732,7 +740,7 @@ class PulseFloatingOverlayService : Service() {
             }
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(Color.parseColor("#262942"))
+                setColor(Color.parseColor("#26294D"))
             }
             visibility = if (isQueueMode || localQueueCount > 0) View.VISIBLE else View.GONE
             setOnClickListener {
@@ -748,7 +756,7 @@ class PulseFloatingOverlayService : Service() {
         songSeekBar = SeekBar(this).apply {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                (22 * density).toInt()
+                (28 * density).toInt()
             ).apply {
                 topMargin = (6 * density).toInt()
                 bottomMargin = (2 * density).toInt()
@@ -759,21 +767,21 @@ class PulseFloatingOverlayService : Service() {
 
             val bgTrack = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                cornerRadius = (3 * density)
-                setColor(Color.parseColor("#262942"))
-                setSize(-1, (4 * density).toInt())
+                cornerRadius = (2.5f * density)
+                setColor(Color.parseColor("#262945"))
+                setSize(-1, (5 * density).toInt())
             }
 
             val fillTrack = ClipDrawable(
                 GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
-                    cornerRadius = (3 * density)
+                    cornerRadius = (2.5f * density)
                     colors = intArrayOf(
                         Color.parseColor("#8B5CF6"), // Neon Violet
                         Color.parseColor("#06B6D4")  // Electric Cyan
                     )
                     orientation = GradientDrawable.Orientation.LEFT_RIGHT
-                    setSize(-1, (4 * density).toInt())
+                    setSize(-1, (5 * density).toInt())
                 },
                 Gravity.START,
                 ClipDrawable.HORIZONTAL
@@ -787,7 +795,7 @@ class PulseFloatingOverlayService : Service() {
 
             val thumbDrawable = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                val tSize = (14 * density).toInt()
+                val tSize = (18 * density).toInt()
                 setSize(tSize, tSize)
                 setColor(Color.parseColor("#06B6D4"))
                 setStroke((2 * density).toInt(), Color.WHITE)
@@ -808,13 +816,17 @@ class PulseFloatingOverlayService : Service() {
                 }
 
                 override fun onStopTrackingTouch(sb: SeekBar?) {
-                    isUserSeeking = false
                     if (totalDurationSec > 0) {
                         val seekSec = ((sb?.progress ?: 0).toDouble() * totalDurationSec / 1000).toInt()
                         currentPositionSec = seekSec
+                        updateTimeDisplay()
                         PulseOverlayModule.instance?.sendSeekTo(seekSec.toDouble())
                         showStatus("Seeked to ${formatSeconds(seekSec)} ⏩", Color.parseColor("#38BDF8"))
                     }
+                    // Prevent status updates from overwriting thumb position during audio seek transition
+                    sb?.postDelayed({
+                        isUserSeeking = false
+                    }, 1500)
                 }
             })
         }
@@ -902,33 +914,59 @@ class PulseFloatingOverlayService : Service() {
                 setTextColor(Color.WHITE)
                 background = GradientDrawable().apply {
                     cornerRadius = 10 * density
-                    setColor(Color.parseColor("#38BDF8"))
+                    colors = intArrayOf(
+                        Color.parseColor("#06B6D4"),
+                        Color.parseColor("#0284C7")
+                    )
+                    orientation = GradientDrawable.Orientation.LEFT_RIGHT
                 }
             }
             singleTabBtn?.apply {
                 setTextColor(Color.parseColor("#94A3B8"))
                 background = GradientDrawable().apply {
                     cornerRadius = 10 * density
-                    setColor(Color.parseColor("#1E2033"))
+                    setColor(Color.parseColor("#181B34"))
+                    setStroke((1 * density).toInt(), Color.parseColor("#26294C"))
                 }
             }
             streamBtn?.text = "📋 Add to Sequence Queue"
+            streamBtn?.background = GradientDrawable().apply {
+                cornerRadius = 14 * density
+                colors = intArrayOf(
+                    Color.parseColor("#06B6D4"),
+                    Color.parseColor("#8B5CF6")
+                )
+                orientation = GradientDrawable.Orientation.LEFT_RIGHT
+            }
         } else {
             singleTabBtn?.apply {
                 setTextColor(Color.WHITE)
                 background = GradientDrawable().apply {
                     cornerRadius = 10 * density
-                    setColor(Color.parseColor("#8B5CF6"))
+                    colors = intArrayOf(
+                        Color.parseColor("#8B5CF6"),
+                        Color.parseColor("#6366F1")
+                    )
+                    orientation = GradientDrawable.Orientation.LEFT_RIGHT
                 }
             }
             queueTabBtn?.apply {
                 setTextColor(Color.parseColor("#94A3B8"))
                 background = GradientDrawable().apply {
                     cornerRadius = 10 * density
-                    setColor(Color.parseColor("#1E2033"))
+                    setColor(Color.parseColor("#181B34"))
+                    setStroke((1 * density).toInt(), Color.parseColor("#26294C"))
                 }
             }
             streamBtn?.text = "⚡ Stream & Play Instantly"
+            streamBtn?.background = GradientDrawable().apply {
+                cornerRadius = 14 * density
+                colors = intArrayOf(
+                    Color.parseColor("#A855F7"),
+                    Color.parseColor("#EC4899")
+                )
+                orientation = GradientDrawable.Orientation.LEFT_RIGHT
+            }
         }
     }
 

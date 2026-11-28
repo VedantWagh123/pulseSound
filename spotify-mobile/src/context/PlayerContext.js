@@ -2884,78 +2884,89 @@ export const PlayerProvider = ({ children }) => {
     );
   }, [currentTrack, isPlaying, Math.floor((playbackPosition || 0) / 1000), playbackDuration, activeQueue?.length]);
 
-  // Listen to remote stream commands from the floating bubble window outside the app
-  useEffect(() => {
-    const unsub = initOverlayBridge({
-      onStreamUrl: async (url) => {
-        try {
+  // Remote stream & playback command bridge from the floating overlay outside the app
+  const overlayBridgeHandlersRef = useRef({});
+  overlayBridgeHandlersRef.current = {
+    onStreamUrl: async (url) => {
+      try {
+        updateOverlayTrack(
+          { name: 'Resolving YouTube stream...', artist: 'Please wait...', image: '' },
+          true,
+          0,
+          0,
+          Array.isArray(activeQueueRef.current) ? activeQueueRef.current.length : 0
+        );
+        const res = await resolveYouTubeTrack(url);
+        if (res && res.success && res.song) {
+          activeQueueSourceRef.current = 'youtube-sequence';
+          playTrack(res.song, {
+            queue: [res.song],
+            queueSource: 'youtube-sequence',
+          });
           updateOverlayTrack(
-            { name: 'Resolving YouTube stream...', artist: 'Please wait...', image: '' },
+            res.song,
             true,
             0,
-            0,
-            Array.isArray(activeQueue) ? activeQueue.length : 0
+            parseDurationToMillis(res.song.duration),
+            0
           );
-          const res = await resolveYouTubeTrack(url);
-          if (res && res.success && res.song) {
-            activeQueueSourceRef.current = 'youtube-sequence';
-            playTrack(res.song, {
-              queue: [res.song],
-              queueSource: 'youtube-sequence',
-            });
-            updateOverlayTrack(
-              res.song,
-              true,
-              0,
-              parseDurationToMillis(res.song.duration),
-              0
-            );
-          } else {
-            updateOverlayTrack(
-              { name: 'Stream resolve failed', artist: 'Please check link', image: '' },
-              false,
-              0,
-              0,
-              0
-            );
-          }
-        } catch (err) {
-          console.warn('[FloatingOverlayBridge] Stream error:', err);
+        } else {
+          updateOverlayTrack(
+            { name: 'Stream resolve failed', artist: 'Please check link', image: '' },
+            false,
+            0,
+            0,
+            0
+          );
         }
-      },
-      onAddToQueue: async (url) => {
-        try {
-          const res = await resolveYouTubeTrack(url);
-          if (res && res.success && res.song) {
-            addYouTubeToQueue(res.song);
-            const count = Math.max(0, (activeQueueRef.current || []).length - 1);
-            updateOverlayTrack(
-              currentTrackRef.current || res.song,
-              isPlayingRef.current || isPlaying,
-              playbackPosition,
-              playbackDuration,
-              count
-            );
-            if (showInAppToast) {
-              showInAppToast(`Added to sequence: ${res.song.name} (#${count})`, 'success');
-            }
+      } catch (err) {
+        console.warn('[FloatingOverlayBridge] Stream error:', err);
+      }
+    },
+    onAddToQueue: async (url) => {
+      try {
+        const res = await resolveYouTubeTrack(url);
+        if (res && res.success && res.song) {
+          addYouTubeToQueue(res.song);
+          const count = Math.max(0, (activeQueueRef.current || []).length - 1);
+          updateOverlayTrack(
+            currentTrackRef.current || res.song,
+            isPlayingRef.current || isPlaying,
+            playbackPositionRef.current || 0,
+            playbackDurationRef.current || 0,
+            count
+          );
+          if (showInAppToast) {
+            showInAppToast(`Added to sequence: ${res.song.name} (#${count})`, 'success');
           }
-        } catch (err) {
-          console.warn('[FloatingOverlayBridge] Queue error:', err);
         }
-      },
-      onPlayPauseToggle: () => {
-        togglePlayPause();
-      },
-      onNextTrack: () => {
-        nextTrack();
-      },
-      onSeekTo: (posSec) => {
-        seekTo(Math.max(0, posSec * 1000));
-      },
+      } catch (err) {
+        console.warn('[FloatingOverlayBridge] Queue error:', err);
+      }
+    },
+    onPlayPauseToggle: () => {
+      togglePlayPause();
+    },
+    onNextTrack: () => {
+      nextTrack();
+    },
+    onSeekTo: (posSec) => {
+      const millis = Math.max(0, Number(posSec) * 1000);
+      seekTo(millis);
+    },
+  };
+
+  // Mount listeners ONCE with persistent handler refs so events are NEVER dropped during playback ticks
+  useEffect(() => {
+    const unsub = initOverlayBridge({
+      onStreamUrl: (url) => overlayBridgeHandlersRef.current.onStreamUrl?.(url),
+      onAddToQueue: (url) => overlayBridgeHandlersRef.current.onAddToQueue?.(url),
+      onPlayPauseToggle: () => overlayBridgeHandlersRef.current.onPlayPauseToggle?.(),
+      onNextTrack: () => overlayBridgeHandlersRef.current.onNextTrack?.(),
+      onSeekTo: (sec) => overlayBridgeHandlersRef.current.onSeekTo?.(sec),
     });
     return () => unsub();
-  }, [currentTrack, isPlaying, playbackPosition, playbackDuration, activeQueue]);
+  }, []);
 
   // Dismiss currently playing track from mini player
   const dismissCurrentTrack = () => {
@@ -2981,8 +2992,34 @@ export const PlayerProvider = ({ children }) => {
     setPlaybackPosition(0);
   };
 
-  // Next Track
+  // Next Track - Strictly respects Queue Sequence line-by-line!
   const nextTrack = () => {
+    const isQueueMode = activeQueueSourceRef.current === 'youtube-sequence' || activeQueueSourceRef.current === 'custom-queue';
+
+    if (isQueueMode) {
+      const q = (activeQueueRef.current || []).filter((s) => !isMockOrLegacySong(s));
+      const current = currentTrackRef.current;
+      const currentId = String(current ? (current._id || current.id) : '');
+      const currentIndex = q.findIndex((s) => String(s._id || s.id) === currentId);
+
+      if (currentIndex !== -1 && currentIndex + 1 < q.length) {
+        // Next song exists strictly in queue! Play it line-by-line:
+        const nextSong = q[currentIndex + 1];
+        cancelCrossfade();
+        playTrack(nextSong, {
+          queue: q,
+          queueSource: activeQueueSourceRef.current,
+        });
+        return;
+      } else {
+        // NO MORE SONGS IN QUEUE: Strictly do NOT play random songs!
+        if (showInAppToast) {
+          showInAppToast('Sequence complete. No more tracks in queue.', 'info');
+        }
+        return;
+      }
+    }
+
     const trackList = getEffectiveTrackList();
     const current = currentTrackRef.current;
     if (!trackList || trackList.length === 0) return;
@@ -3011,8 +3048,30 @@ export const PlayerProvider = ({ children }) => {
     });
   };
 
-  // Previous Track
+  // Previous Track - Strictly respects Queue Sequence
   const prevTrack = () => {
+    const isQueueMode = activeQueueSourceRef.current === 'youtube-sequence' || activeQueueSourceRef.current === 'custom-queue';
+
+    if (isQueueMode) {
+      const q = (activeQueueRef.current || []).filter((s) => !isMockOrLegacySong(s));
+      const current = currentTrackRef.current;
+      const currentId = String(current ? (current._id || current.id) : '');
+      const currentIndex = q.findIndex((s) => String(s._id || s.id) === currentId);
+
+      if (currentIndex > 0) {
+        const prevSong = q[currentIndex - 1];
+        cancelCrossfade();
+        playTrack(prevSong, {
+          queue: q,
+          queueSource: activeQueueSourceRef.current,
+        });
+        return;
+      } else {
+        seekTo(0);
+        return;
+      }
+    }
+
     const trackList = getEffectiveTrackList();
     const current = currentTrackRef.current;
     if (!trackList || trackList.length === 0) return;
@@ -3026,11 +3085,12 @@ export const PlayerProvider = ({ children }) => {
     });
   };
 
-  // Seek To Position
+  // Seek To Position - Immediate Hardware Sync
   const seekTo = (millis) => {
     const dur = playbackDurationRef.current || playbackDuration;
     const boundedMillis = Math.max(0, Math.min(millis, dur));
     setPlaybackPosition(boundedMillis);
+    playbackPositionRef.current = boundedMillis;
 
     // Cancel active crossfade on manual seek and restore primary player volume
     if (crossfadeStateRef.current.isCrossfading) {
@@ -3042,8 +3102,11 @@ export const PlayerProvider = ({ children }) => {
 
     try {
       if (nativePlayerRef.current) {
+        const targetSec = boundedMillis / 1000;
         if (typeof nativePlayerRef.current.seekTo === 'function') {
-          nativePlayerRef.current.seekTo(boundedMillis / 1000);
+          nativePlayerRef.current.seekTo(targetSec).catch((err) => {
+            console.log('Seek promise note:', err?.message);
+          });
         }
         if (isPlayingRef.current && nativePlayerRef.current.paused) {
           try { nativePlayerRef.current.play(); } catch (_) { }

@@ -28,6 +28,7 @@ import { NotificationModal } from './src/components/NotificationModal';
 import { InAppNotificationBanner } from './src/components/InAppNotificationBanner';
 import { PulseFindBubble } from './src/components/PulseFindBubble';
 import { PulseFindModal } from './src/components/PulseFindModal';
+import { PulseAlertModal } from './src/components/PulseAlertModal';
 import { YouTubeStreamModal } from './src/components/YouTubeStreamModal';
 import { ActivityIndicator } from 'react-native';
 
@@ -129,6 +130,7 @@ export default function App() {
   return (
     <AuthProvider>
       <RootNavigator />
+      <PulseAlertModal />
     </AuthProvider>
   );
 }
