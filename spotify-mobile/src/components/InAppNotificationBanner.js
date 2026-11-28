@@ -64,8 +64,14 @@ export const InAppNotificationBanner = () => {
 
   const handleBannerPress = () => {
     dismissInAppToast();
-    setIsNotificationModalOpen(true);
   };
+
+  const toastMessage = typeof inAppToast === 'string'
+    ? inAppToast
+    : (inAppToast.message || inAppToast.title || '');
+  const toastTitle = typeof inAppToast === 'string'
+    ? 'PULSE SOUND'
+    : (inAppToast.songName || inAppToast.title || 'PULSE SOUND');
 
   return (
     <Animated.View
@@ -104,10 +110,10 @@ export const InAppNotificationBanner = () => {
             <Text style={styles.timeText}>Just now</Text>
           </View>
           <Text numberOfLines={1} style={styles.titleText}>
-            {inAppToast.songName || inAppToast.title || 'PULSE SOUND'}
+            {toastTitle}
           </Text>
-          <Text numberOfLines={1} style={styles.descText}>
-            {inAppToast.message || 'New update available in your library.'}
+          <Text numberOfLines={2} style={styles.descText}>
+            {toastMessage}
           </Text>
         </View>
 

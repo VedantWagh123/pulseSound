@@ -500,12 +500,34 @@ export const PlayerProvider = ({ children }) => {
     loadPersistedState();
   }, []);
 
-  const showInAppToast = (data) => {
+  const lastToastRef = useRef({ text: '', time: 0 });
+
+  const showInAppToast = (data, type = 'info') => {
+    if (!data) return;
+    const now = Date.now();
+    const textMsg = typeof data === 'string' ? data : (data.message || data.title || '');
+
+    // De-duplicate: ignore exact same toast within 4 seconds
+    if (lastToastRef.current.text === textMsg && (now - lastToastRef.current.time < 4000)) {
+      return;
+    }
+    lastToastRef.current = { text: textMsg, time: now };
+
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
-    setInAppToast(data);
+
+    const toastObj = typeof data === 'string'
+      ? { title: 'PULSE SOUND', message: data, type }
+      : {
+          ...data,
+          title: data.title || 'PULSE SOUND',
+          message: data.message || data.title || '',
+          type: data.type || type,
+        };
+
+    setInAppToast(toastObj);
     toastTimerRef.current = setTimeout(() => {
       setInAppToast(null);
-    }, 3800);
+    }, 2800);
   };
 
   const dismissInAppToast = () => {
@@ -2279,8 +2301,25 @@ export const PlayerProvider = ({ children }) => {
           setPlaybackDuration(dur);
         }
         if (typeof status.playing === 'boolean') {
-          setIsPlaying(status.playing);
-          isPlayingRef.current = status.playing;
+          if (status.playing) {
+            setIsPlaying(true);
+            isPlayingRef.current = true;
+          } else if (
+            status.playbackState === 'paused' ||
+            status.playbackState === 'stopped' ||
+            status.playbackState === 'idle'
+          ) {
+            setIsPlaying(false);
+            isPlayingRef.current = false;
+          } else if (
+            !status.isBuffering &&
+            !status.isLoading &&
+            status.playbackState !== 'buffering' &&
+            status.playbackState !== 'loading'
+          ) {
+            setIsPlaying(false);
+            isPlayingRef.current = false;
+          }
         }
 
         // Live check for upcoming end of track crossfade
@@ -2771,7 +2810,7 @@ export const PlayerProvider = ({ children }) => {
         if (nativePlayerRef.current) try { nativePlayerRef.current.play(); } catch (_) {}
         if (secondaryPlayerRef.current) try { secondaryPlayerRef.current.play(); } catch (_) {}
       } else {
-        if (nativePlayerRef.current && nativePlayerRef.current.paused) {
+        if (nativePlayerRef.current && typeof nativePlayerRef.current.play === 'function') {
           try {
             nativePlayerRef.current.play();
           } catch (e) {

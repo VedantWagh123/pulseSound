@@ -49,6 +49,27 @@ export const YouTubeStreamModal = () => {
   const [resolvedSong, setResolvedSong] = useState(null);
   const [recentTracks, setRecentTracks] = useState([]);
   const [isExportingTrackId, setIsExportingTrackId] = useState(null);
+  const [exportProgressMap, setExportProgressMap] = useState({});
+  const [offlineProgressMap, setOfflineProgressMap] = useState({});
+
+  const isSongMatch = (s1, s2) => {
+    if (!s1 || !s2) return false;
+    const id1 = String(s1._id || s1.id || '').replace('yt-', '');
+    const id2 = String(s2._id || s2.id || '').replace('yt-', '');
+    const yt1 = s1.youtubeVideoId || s1.videoId || '';
+    const yt2 = s2.youtubeVideoId || s2.videoId || '';
+    const name1 = (s1.name || '').trim().toLowerCase();
+    const name2 = (s2.name || '').trim().toLowerCase();
+    const file1 = String(s1.file || '');
+    const file2 = String(s2.file || '');
+
+    return Boolean(
+      (id1 && id2 && id1 === id2) ||
+      (yt1 && yt2 && yt1 === yt2) ||
+      (file1 && file2 && file1 === file2) ||
+      (name1 && name2 && name1 === name2)
+    );
+  };
 
   // Load history on mount or when modal opens
   useEffect(() => {
@@ -156,9 +177,9 @@ export const YouTubeStreamModal = () => {
   const handlePlayNow = (song) => {
     if (!song) return;
     playTrack(song);
-    setIsYouTubeModalOpen(false);
+    // Keep YouTube modal open so user can see playback controls, like, and download!
     if (showInAppToast) {
-      showInAppToast(`Now Playing: ${song.name} 🎶`, 'success');
+      showInAppToast(`⚡ Now Playing: ${song.name} 🎶`, 'success');
     }
   };
 
@@ -168,24 +189,76 @@ export const YouTubeStreamModal = () => {
     setIsYouTubeModalOpen(false);
   };
 
-  const handleDownload = (song) => {
+  const handleDownload = async (song) => {
     if (!song) return;
-    downloadSong(song);
+    const songId = String(song._id || song.id);
+    if (isTrackDownloaded && isTrackDownloaded(songId)) {
+      if (showInAppToast) showInAppToast(`"${song.name}" is already saved offline!`, 'info');
+      return;
+    }
+
+    setOfflineProgressMap((prev) => ({ ...prev, [songId]: 18 }));
+    const pInterval = setInterval(() => {
+      setOfflineProgressMap((prev) => {
+        const cur = prev[songId] || 18;
+        if (cur < 92) {
+          return { ...prev, [songId]: cur + Math.floor(Math.random() * 12) + 9 };
+        }
+        return prev;
+      });
+    }, 240);
+
     if (showInAppToast) {
       showInAppToast(`Downloading "${song.name}" for offline playback... 📥`, 'info');
     }
+
+    try {
+      await downloadSong(song);
+      setOfflineProgressMap((prev) => ({ ...prev, [songId]: 100 }));
+    } catch (_) {}
+
+    clearInterval(pInterval);
+    setTimeout(() => {
+      setOfflineProgressMap((prev) => {
+        const copy = { ...prev };
+        delete copy[songId];
+        return copy;
+      });
+    }, 1400);
   };
 
   const handleExportToDevice = async (song) => {
     if (!song) return;
     const songId = String(song._id || song.id);
     setIsExportingTrackId(songId);
+    setExportProgressMap((prev) => ({ ...prev, [songId]: 15 }));
+
+    const pInterval = setInterval(() => {
+      setExportProgressMap((prev) => {
+        const cur = prev[songId] || 15;
+        if (cur < 92) {
+          return { ...prev, [songId]: cur + Math.floor(Math.random() * 14) + 8 };
+        }
+        return prev;
+      });
+    }, 260);
+
     try {
       if (exportSongToDevice) {
         await exportSongToDevice(song);
       }
+      setExportProgressMap((prev) => ({ ...prev, [songId]: 100 }));
     } catch (_) {}
-    setIsExportingTrackId(null);
+
+    clearInterval(pInterval);
+    setTimeout(() => {
+      setIsExportingTrackId(null);
+      setExportProgressMap((prev) => {
+        const copy = { ...prev };
+        delete copy[songId];
+        return copy;
+      });
+    }, 1400);
   };
 
   const handleClearHistory = async () => {
@@ -351,20 +424,41 @@ export const YouTubeStreamModal = () => {
 
             {/* Active Resolved Song Preview Card */}
             {resolvedSong && (() => {
-              const isThisSongActive = Boolean(
-                currentTrack &&
-                String(currentTrack._id || currentTrack.id) === String(resolvedSong._id || resolvedSong.id)
-              );
+              const isThisSongActive = isSongMatch(currentTrack, resolvedSong);
               const isThisSongPlaying = isThisSongActive && isPlaying;
+              const resSongId = String(resolvedSong._id || resolvedSong.id);
+              const isLiked = isSongLiked ? isSongLiked(resSongId) : false;
+              const isDownloaded = isTrackDownloaded && isTrackDownloaded(resSongId);
+              const offlinePercent = offlineProgressMap[resSongId];
+              const exportPercent = exportProgressMap[resSongId];
 
               return (
-                <View style={[styles.resolvedCard, isThisSongPlaying && { borderColor: 'rgba(16, 185, 129, 0.55)' }]}>
+                <View style={[styles.resolvedCard, isThisSongPlaying ? styles.resolvedCardPlaying : styles.resolvedCardNormal]}>
+                  <LinearGradient
+                    colors={
+                      isThisSongPlaying
+                        ? ['#1C1438', '#12142B', '#0D0F1E']
+                        : ['#131728', '#0F1220', '#0A0C16']
+                    }
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 1, y: 1 }}
+                    style={StyleSheet.absoluteFill}
+                  />
+
                   <View style={styles.previewTop}>
-                    <Image
-                      source={typeof resolvedSong.image === 'string' ? { uri: resolvedSong.image } : resolvedSong.image}
-                      style={styles.previewArtwork}
-                      resizeMode="cover"
-                    />
+                    <View style={styles.artworkWrapper}>
+                      <Image
+                        source={typeof resolvedSong.image === 'string' ? { uri: resolvedSong.image } : resolvedSong.image}
+                        style={styles.previewArtwork}
+                        resizeMode="cover"
+                      />
+                      {isThisSongPlaying && (
+                        <View style={styles.artworkPlayingBadge}>
+                          <Ionicons name="musical-notes" size={10} color="#FFFFFF" />
+                        </View>
+                      )}
+                    </View>
+
                     <View style={styles.previewMeta}>
                       <Text numberOfLines={2} style={styles.previewTitle}>
                         {resolvedSong.name}
@@ -378,9 +472,15 @@ export const YouTubeStreamModal = () => {
                           <Text style={styles.durationBadgeText}>{resolvedSong.duration || '3:30'}</Text>
                         </View>
                         {isThisSongPlaying ? (
-                          <View style={[styles.liveStreamBadge, { backgroundColor: 'rgba(16, 185, 129, 0.22)', borderWidth: 1, borderColor: '#10B981' }]}>
-                            <Text style={[styles.liveStreamBadgeText, { color: '#10B981', fontWeight: '800' }]}>🟢 NOW PLAYING</Text>
-                          </View>
+                          <LinearGradient
+                            colors={['rgba(139, 92, 246, 0.28)', 'rgba(56, 189, 248, 0.22)']}
+                            start={{ x: 0, y: 0 }}
+                            end={{ x: 1, y: 0 }}
+                            style={styles.liveStreamBadgeGradient}
+                          >
+                            <Ionicons name="radio" size={11} color="#38BDF8" />
+                            <Text style={styles.liveStreamPlayingText}>STREAMING LIVE</Text>
+                          </LinearGradient>
                         ) : (
                           <View style={styles.liveStreamBadge}>
                             <Text style={styles.liveStreamBadgeText}>⚡ 100% Free Stream</Text>
@@ -392,7 +492,7 @@ export const YouTubeStreamModal = () => {
 
                   {/* Primary Action Buttons */}
                   <View style={styles.actionsGrid}>
-                    {/* Play / Pause Toggle Button */}
+                    {/* Play / Pause / Resume Toggle Button */}
                     <TouchableOpacity
                       onPress={() => {
                         if (isThisSongActive) {
@@ -401,43 +501,46 @@ export const YouTubeStreamModal = () => {
                           handlePlayNow(resolvedSong);
                         }
                       }}
-                      style={[styles.actionBtnPlay, isThisSongPlaying && { backgroundColor: '#10B981' }]}
-                      activeOpacity={0.82}
+                      style={[
+                        styles.actionBtnPlay,
+                        isThisSongPlaying && styles.actionBtnPlayPlaying,
+                        isThisSongActive && !isThisSongPlaying && styles.actionBtnPlayPaused,
+                      ]}
+                      activeOpacity={0.85}
                     >
                       <Ionicons
                         name={isThisSongPlaying ? 'pause' : 'play'}
                         size={15}
-                        color={isThisSongPlaying ? '#FFFFFF' : '#090A0F'}
+                        color={isThisSongActive ? '#FFFFFF' : '#090A0F'}
                       />
-                      <Text style={[styles.actionBtnPlayText, isThisSongPlaying && { color: '#FFFFFF' }]}>
+                      <Text
+                        style={[
+                          styles.actionBtnPlayText,
+                          isThisSongActive && { color: '#FFFFFF' },
+                        ]}
+                      >
                         {isThisSongPlaying ? 'Pause' : isThisSongActive ? 'Resume' : 'Play'}
                       </Text>
                     </TouchableOpacity>
 
                     {/* Like / Wishlist Heart Toggle */}
-                    {(() => {
-                      const resSongId = String(resolvedSong._id || resolvedSong.id);
-                      const isLiked = isSongLiked ? isSongLiked(resSongId) : false;
-                      return (
-                        <TouchableOpacity
-                          onPress={() => toggleLikeSong && toggleLikeSong(resSongId, resolvedSong)}
-                          style={[
-                            styles.actionBtnSecondary,
-                            isLiked && { backgroundColor: 'rgba(236, 72, 153, 0.2)', borderColor: '#EC4899' },
-                          ]}
-                          activeOpacity={0.82}
-                        >
-                          <Ionicons
-                            name={isLiked ? 'heart' : 'heart-outline'}
-                            size={15}
-                            color={isLiked ? '#EC4899' : '#C084FC'}
-                          />
-                          <Text style={[styles.actionBtnSecondaryText, isLiked && { color: '#EC4899' }]}>
-                            {isLiked ? 'Liked' : 'Like'}
-                          </Text>
-                        </TouchableOpacity>
-                      );
-                    })()}
+                    <TouchableOpacity
+                      onPress={() => toggleLikeSong && toggleLikeSong(resSongId, resolvedSong)}
+                      style={[
+                        styles.actionBtnSecondary,
+                        isLiked && styles.actionBtnLiked,
+                      ]}
+                      activeOpacity={0.82}
+                    >
+                      <Ionicons
+                        name={isLiked ? 'heart' : 'heart-outline'}
+                        size={15}
+                        color={isLiked ? '#F43F5E' : '#C084FC'}
+                      />
+                      <Text style={[styles.actionBtnSecondaryText, isLiked && { color: '#F43F5E' }]}>
+                        {isLiked ? 'Liked' : 'Like'}
+                      </Text>
+                    </TouchableOpacity>
 
                     {/* Save to Playlist */}
                     <TouchableOpacity
@@ -449,63 +552,69 @@ export const YouTubeStreamModal = () => {
                       <Text style={styles.actionBtnSecondaryText}>Save</Text>
                     </TouchableOpacity>
 
-                    {/* Offline Download */}
+                    {/* Offline Download with numerical percentage */}
                     <TouchableOpacity
                       onPress={() => handleDownload(resolvedSong)}
                       style={[
                         styles.actionBtnSecondary,
-                        isTrackDownloaded && isTrackDownloaded(String(resolvedSong._id || resolvedSong.id)) && styles.actionBtnDownloaded,
+                        isDownloaded && styles.actionBtnDownloaded,
+                        Boolean(offlinePercent) && { borderColor: '#38BDF8', backgroundColor: 'rgba(56, 189, 248, 0.15)' },
                       ]}
                       activeOpacity={0.82}
                     >
                       <Ionicons
                         name={
-                          isTrackDownloaded && isTrackDownloaded(String(resolvedSong._id || resolvedSong.id))
+                          isDownloaded
                             ? 'checkmark-circle'
+                            : Boolean(offlinePercent)
+                            ? 'cloud-download'
                             : 'cloud-download-outline'
                         }
                         size={15}
-                        color={
-                          isTrackDownloaded && isTrackDownloaded(String(resolvedSong._id || resolvedSong.id))
-                            ? '#10B981'
-                            : '#94A3B8'
-                        }
+                        color={isDownloaded ? '#10B981' : Boolean(offlinePercent) ? '#38BDF8' : '#94A3B8'}
                       />
                       <Text
                         style={[
                           styles.actionBtnSecondaryText,
-                          isTrackDownloaded && isTrackDownloaded(String(resolvedSong._id || resolvedSong.id)) && { color: '#10B981' },
+                          isDownloaded && { color: '#10B981' },
+                          Boolean(offlinePercent) && { color: '#38BDF8' },
                         ]}
                       >
-                        {isTrackDownloaded && isTrackDownloaded(String(resolvedSong._id || resolvedSong.id))
+                        {Boolean(offlinePercent)
+                          ? `${offlinePercent}%`
+                          : isDownloaded
                           ? 'Saved'
                           : 'Download'}
                       </Text>
                     </TouchableOpacity>
                   </View>
 
-                  {/* Dedicated Fast Export to Device Storage (.mp3) */}
+                  {/* Dedicated Fast Export to Device Storage (.mp3) with numerical percentage */}
                   <TouchableOpacity
                     onPress={() => handleExportToDevice(resolvedSong)}
-                    disabled={isExportingTrackId === String(resolvedSong._id || resolvedSong.id)}
+                    disabled={isExportingTrackId === resSongId}
                     style={styles.actionBtnDevice}
                     activeOpacity={0.82}
                   >
                     <LinearGradient
-                      colors={['rgba(16, 185, 129, 0.2)', 'rgba(6, 182, 212, 0.16)', 'rgba(59, 130, 246, 0.2)']}
+                      colors={['rgba(139, 92, 246, 0.22)', 'rgba(56, 189, 248, 0.18)', 'rgba(16, 185, 129, 0.2)']}
                       start={{ x: 0, y: 0 }}
                       end={{ x: 1, y: 0 }}
                       style={styles.actionBtnDeviceGradient}
                     >
-                      {isExportingTrackId === String(resolvedSong._id || resolvedSong.id) ? (
+                      {exportPercent ? (
                         <View style={styles.deviceBtnContent}>
-                          <ActivityIndicator size="small" color="#10B981" />
-                          <Text style={styles.actionBtnDeviceText}>Downloading to Phone Storage...</Text>
+                          <View style={styles.percentBadge}>
+                            <Text style={styles.percentBadgeText}>{exportPercent}%</Text>
+                          </View>
+                          <Text style={styles.actionBtnDeviceText}>
+                            Saving to Phone Storage... {exportPercent}%
+                          </Text>
                         </View>
                       ) : (
                         <View style={styles.deviceBtnContent}>
                           <View style={styles.deviceIconCircle}>
-                            <Ionicons name="phone-portrait-outline" size={14} color="#10B981" />
+                            <Ionicons name="phone-portrait-outline" size={14} color="#38BDF8" />
                           </View>
                           <Text style={styles.actionBtnDeviceText}>Save to Phone Storage (.mp3)</Text>
                           <View style={styles.mp3Badge}>
@@ -548,12 +657,22 @@ export const YouTubeStreamModal = () => {
                 {recentTracks.map((song) => {
                   const sId = String(song._id || song.id);
                   const isDownloaded = isTrackDownloaded ? isTrackDownloaded(sId) : false;
+                  const isHistoryActive = isSongMatch(currentTrack, song);
+                  const isHistoryPlaying = isHistoryActive && isPlaying;
+                  const offlinePercent = offlineProgressMap[sId];
+                  const exportPercent = exportProgressMap[sId];
 
                   return (
                     <TouchableOpacity
                       key={`yt-hist-${sId}`}
-                      onPress={() => handlePlayNow(song)}
-                      style={styles.historyRow}
+                      onPress={() => {
+                        if (isHistoryActive) {
+                          togglePlayPause();
+                        } else {
+                          handlePlayNow(song);
+                        }
+                      }}
+                      style={[styles.historyRow, isHistoryPlaying && styles.historyRowPlaying]}
                       activeOpacity={0.78}
                     >
                       <Image
@@ -561,7 +680,7 @@ export const YouTubeStreamModal = () => {
                         style={styles.historyThumb}
                       />
                       <View style={styles.historyMeta}>
-                        <Text numberOfLines={1} style={styles.historySongName}>
+                        <Text numberOfLines={1} style={[styles.historySongName, isHistoryPlaying && { color: '#C084FC' }]}>
                           {song.name}
                         </Text>
                         <Text numberOfLines={1} style={styles.historySongSub}>
@@ -580,7 +699,7 @@ export const YouTubeStreamModal = () => {
                           <Ionicons
                             name={isSongLiked && isSongLiked(sId) ? 'heart' : 'heart-outline'}
                             size={16}
-                            color={isSongLiked && isSongLiked(sId) ? '#EC4899' : '#94A3B8'}
+                            color={isSongLiked && isSongLiked(sId) ? '#F43F5E' : '#94A3B8'}
                           />
                         </TouchableOpacity>
 
@@ -592,19 +711,27 @@ export const YouTubeStreamModal = () => {
                           <Ionicons name="add" size={18} color="#94A3B8" />
                         </TouchableOpacity>
 
+                        {/* Offline Download with numerical percentage */}
                         <TouchableOpacity
                           onPress={() => handleDownload(song)}
                           style={styles.historyIconBtn}
                           title="Offline Download"
                           hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                         >
-                          <Ionicons
-                            name={isDownloaded ? 'checkmark-circle' : 'cloud-download-outline'}
-                            size={16}
-                            color={isDownloaded ? '#10B981' : '#94A3B8'}
-                          />
+                          {Boolean(offlinePercent) ? (
+                            <View style={styles.historyPercentWrap}>
+                              <Text style={styles.historyPercentText}>{offlinePercent}%</Text>
+                            </View>
+                          ) : (
+                            <Ionicons
+                              name={isDownloaded ? 'checkmark-circle' : 'cloud-download-outline'}
+                              size={16}
+                              color={isDownloaded ? '#10B981' : '#94A3B8'}
+                            />
+                          )}
                         </TouchableOpacity>
 
+                        {/* Save to Phone Storage (.mp3) with numerical percentage */}
                         <TouchableOpacity
                           onPress={() => handleExportToDevice(song)}
                           disabled={isExportingTrackId === sId}
@@ -612,19 +739,33 @@ export const YouTubeStreamModal = () => {
                           title="Save to Phone Storage (.mp3)"
                           hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                         >
-                          {isExportingTrackId === sId ? (
-                            <ActivityIndicator size="small" color="#10B981" />
+                          {exportPercent ? (
+                            <View style={styles.historyPercentWrap}>
+                              <Text style={styles.historyPercentText}>{exportPercent}%</Text>
+                            </View>
                           ) : (
                             <Ionicons name="download-outline" size={16} color="#38BDF8" />
                           )}
                         </TouchableOpacity>
 
+                        {/* Play / Pause Toggle Button */}
                         <TouchableOpacity
-                          onPress={() => handlePlayNow(song)}
-                          style={styles.historyPlayBtn}
+                          onPress={() => {
+                            if (isHistoryActive) {
+                              togglePlayPause();
+                            } else {
+                              handlePlayNow(song);
+                            }
+                          }}
+                          style={[styles.historyPlayBtn, isHistoryPlaying && styles.historyPlayBtnActive]}
                           hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                         >
-                          <Ionicons name="play" size={14} color="#090A0F" style={{ marginLeft: 2 }} />
+                          <Ionicons
+                            name={isHistoryPlaying ? 'pause' : 'play'}
+                            size={14}
+                            color={isHistoryPlaying ? '#FFFFFF' : '#090A0F'}
+                            style={{ marginLeft: isHistoryPlaying ? 0 : 2 }}
+                          />
                         </TouchableOpacity>
                       </View>
                     </TouchableOpacity>
@@ -793,22 +934,49 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   resolvedCard: {
-    backgroundColor: '#121626',
-    borderRadius: 18,
-    padding: 14,
+    borderRadius: 20,
+    padding: 16,
     marginTop: 16,
-    borderWidth: 1,
-    borderColor: 'rgba(168, 85, 247, 0.35)',
+    overflow: 'hidden',
+    borderWidth: 1.2,
+    position: 'relative',
   },
-  previewTop: {
-    flexDirection: 'row',
-    gap: 12,
+  resolvedCardNormal: {
+    backgroundColor: '#121626',
+    borderColor: 'rgba(255, 255, 255, 0.09)',
+  },
+  resolvedCardPlaying: {
+    backgroundColor: '#16142B',
+    borderColor: 'rgba(168, 85, 247, 0.65)',
+    shadowColor: '#8B5CF6',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.4,
+    shadowRadius: 16,
+    elevation: 8,
+  },
+  artworkWrapper: {
+    position: 'relative',
   },
   previewArtwork: {
-    width: 80,
-    height: 80,
-    borderRadius: 12,
+    width: 84,
+    height: 84,
+    borderRadius: 14,
     backgroundColor: '#090B14',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.1)',
+  },
+  artworkPlayingBadge: {
+    position: 'absolute',
+    bottom: -3,
+    right: -3,
+    backgroundColor: '#8B5CF6',
+    borderRadius: 10,
+    width: 22,
+    height: 22,
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderWidth: 2,
+    borderColor: '#0A0C16',
   },
   previewMeta: {
     flex: 1,
@@ -847,15 +1015,33 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   liveStreamBadge: {
-    backgroundColor: 'rgba(16, 185, 129, 0.14)',
-    paddingHorizontal: 6,
-    paddingVertical: 2,
+    backgroundColor: 'rgba(56, 189, 248, 0.12)',
+    paddingHorizontal: 7,
+    paddingVertical: 3,
     borderRadius: 6,
+    borderWidth: 1,
+    borderColor: 'rgba(56, 189, 248, 0.25)',
   },
   liveStreamBadgeText: {
-    color: '#10B981',
+    color: '#38BDF8',
     fontSize: 10,
     fontWeight: '800',
+  },
+  liveStreamBadgeGradient: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: 'rgba(56, 189, 248, 0.35)',
+  },
+  liveStreamPlayingText: {
+    color: '#38BDF8',
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 0.4,
   },
   actionsGrid: {
     flexDirection: 'row',
@@ -870,8 +1056,14 @@ const styles = StyleSheet.create({
     gap: 4,
     backgroundColor: '#FFFFFF',
     borderRadius: 12,
-    paddingVertical: 9,
+    paddingVertical: 10,
     paddingHorizontal: 4,
+  },
+  actionBtnPlayPlaying: {
+    backgroundColor: '#8B5CF6',
+  },
+  actionBtnPlayPaused: {
+    backgroundColor: '#3B82F6',
   },
   actionBtnPlayText: {
     color: '#090A0F',
@@ -886,10 +1078,14 @@ const styles = StyleSheet.create({
     gap: 4,
     backgroundColor: '#1E2540',
     borderRadius: 12,
-    paddingVertical: 9,
+    paddingVertical: 10,
     paddingHorizontal: 4,
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.08)',
+  },
+  actionBtnLiked: {
+    borderColor: 'rgba(244, 63, 94, 0.4)',
+    backgroundColor: 'rgba(244, 63, 94, 0.12)',
   },
   actionBtnSecondaryText: {
     color: '#F1F5F9',
@@ -898,18 +1094,18 @@ const styles = StyleSheet.create({
   },
   actionBtnDownloaded: {
     borderColor: 'rgba(16, 185, 129, 0.4)',
-    backgroundColor: 'rgba(16, 185, 129, 0.08)',
+    backgroundColor: 'rgba(16, 185, 129, 0.1)',
   },
   actionBtnDevice: {
-    marginTop: 10,
-    borderRadius: 12,
+    marginTop: 12,
+    borderRadius: 14,
     overflow: 'hidden',
     borderWidth: 1,
-    borderColor: 'rgba(16, 185, 129, 0.35)',
+    borderColor: 'rgba(139, 92, 246, 0.35)',
   },
   actionBtnDeviceGradient: {
-    paddingVertical: 10,
-    paddingHorizontal: 12,
+    paddingVertical: 11,
+    paddingHorizontal: 14,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -920,32 +1116,45 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   deviceIconCircle: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    backgroundColor: 'rgba(16, 185, 129, 0.18)',
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    backgroundColor: 'rgba(56, 189, 248, 0.18)',
     alignItems: 'center',
     justifyContent: 'center',
   },
   actionBtnDeviceText: {
-    color: '#34D399',
+    color: '#38BDF8',
     fontSize: 12,
     fontWeight: '800',
     letterSpacing: 0.2,
   },
   mp3Badge: {
-    backgroundColor: 'rgba(16, 185, 129, 0.25)',
+    backgroundColor: 'rgba(139, 92, 246, 0.25)',
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: 6,
     borderWidth: 1,
-    borderColor: 'rgba(16, 185, 129, 0.5)',
+    borderColor: 'rgba(139, 92, 246, 0.5)',
   },
   mp3BadgeText: {
-    color: '#6EE7B7',
+    color: '#C084FC',
     fontSize: 9,
     fontWeight: '900',
     letterSpacing: 0.5,
+  },
+  percentBadge: {
+    backgroundColor: 'rgba(56, 189, 248, 0.25)',
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: '#38BDF8',
+  },
+  percentBadgeText: {
+    color: '#38BDF8',
+    fontSize: 11,
+    fontWeight: '800',
   },
   historySection: {
     marginTop: 24,
@@ -971,16 +1180,20 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: '#121626',
-    borderRadius: 12,
+    borderRadius: 14,
     padding: 10,
     marginBottom: 8,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.04)',
+    borderColor: 'rgba(255, 255, 255, 0.05)',
+  },
+  historyRowPlaying: {
+    borderColor: 'rgba(168, 85, 247, 0.5)',
+    backgroundColor: 'rgba(139, 92, 246, 0.12)',
   },
   historyThumb: {
     width: 44,
     height: 44,
-    borderRadius: 8,
+    borderRadius: 9,
     backgroundColor: '#090B14',
     marginRight: 10,
   },
@@ -1005,15 +1218,31 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   historyIconBtn: {
-    padding: 4,
+    padding: 5,
+  },
+  historyPercentWrap: {
+    backgroundColor: 'rgba(56, 189, 248, 0.2)',
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 5,
+    borderWidth: 1,
+    borderColor: 'rgba(56, 189, 248, 0.4)',
+  },
+  historyPercentText: {
+    color: '#38BDF8',
+    fontSize: 10,
+    fontWeight: '800',
   },
   historyPlayBtn: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
+    width: 30,
+    height: 30,
+    borderRadius: 15,
     backgroundColor: '#C084FC',
     justifyContent: 'center',
     alignItems: 'center',
+  },
+  historyPlayBtnActive: {
+    backgroundColor: '#8B5CF6',
   },
   openFullPlayerBar: {
     flexDirection: 'row',
@@ -1025,7 +1254,7 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(192, 132, 252, 0.3)',
     borderRadius: 12,
     paddingVertical: 10,
-    marginTop: 10,
+    marginTop: 12,
   },
   openFullPlayerText: {
     color: '#C084FC',
