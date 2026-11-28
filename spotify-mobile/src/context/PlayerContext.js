@@ -4,7 +4,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { albumsData } from '../assets/assets';
 import { Asset } from 'expo-asset';
 import { createAudioPlayer, setAudioModeAsync } from 'expo-audio';
-import { fetchLiveBackendData, deduplicateSongs, isMockOrLegacySong, startKeepAlive, resolveYouTubeTrack } from '../config/api';
+import { fetchLiveBackendData, deduplicateSongs, isMockOrLegacySong, startKeepAlive, resolveYouTubeTrack, getYouTubeProxyStreamUrl, extractYouTubeVideoId } from '../config/api';
 import {
   getStoredDownloads,
   reconcileDownloads,
@@ -2063,28 +2063,30 @@ export const PlayerProvider = ({ children }) => {
 
     let streamUrl = typeof file === 'string' ? file : '';
 
-    // 2. Direct High-Speed Google Video CDN Streaming:
-    // If the song is from YouTube and its stream URL is expired or empty,
-    // fetch a fresh direct link from the backend (takes ~1.8s, then plays at 50Mbps direct from Google CDN).
-    const isGoogleVideo = typeof streamUrl === 'string' && streamUrl.includes('googlevideo.com');
-    const expireMatch = typeof streamUrl === 'string' && streamUrl.match(/[?&]expire=([0-9]+)/);
-    const isExpired = !streamUrl || (expireMatch && (parseInt(expireMatch[1], 10) * 1000 <= Date.now() + 60000));
-    const ytVideoId = track?.youtubeVideoId;
+    const rawId = String(track?._id || track?.id || '');
+    const ytVideoId = track?.youtubeVideoId ||
+      (rawId.startsWith('yt-') ? rawId.replace('yt-', '') : '') ||
+      extractYouTubeVideoId(streamUrl) ||
+      '';
 
-    if (ytVideoId && (isGoogleVideo || !streamUrl) && isExpired) {
-      try {
-        console.log('Resolving fresh direct Google stream for:', track?.name || ytVideoId);
-        const res = await resolveYouTubeTrack(ytVideoId);
-        if (res?.success && res?.song?.file) {
-          streamUrl = res.song.file;
-          if (track) {
-            track.file = streamUrl;
-            track.streamUrl96k = streamUrl;
-            track.streamUrl128k = streamUrl;
-          }
-        }
-      } catch (err) {
-        console.log('Stream resolve warning:', err?.message);
+    const isYt = Boolean(
+      track?.isStreamingTrack ||
+      track?.isYoutubeSong ||
+      ytVideoId ||
+      rawId.startsWith('yt-') ||
+      (typeof streamUrl === 'string' && (streamUrl.includes('googlevideo.com') || streamUrl.includes('youtube.com') || streamUrl.includes('/api/youtube/stream')))
+    );
+
+    // 2. YouTube Streams MUST route through the backend proxy stream:
+    // Direct googlevideo.com links are cryptographically IP-locked by Google to the backend's IP.
+    // Playing them directly on mobile triggers HTTP 403 Forbidden and silent/stopped playback.
+    if (isYt && ytVideoId) {
+      let proxy = track?.proxyStreamUrl || (typeof streamUrl === 'string' && streamUrl.includes('/api/youtube/stream') ? streamUrl : null);
+      if (!proxy || proxy.includes('googlevideo.com') || (proxy.includes('localhost') && Platform.OS === 'android')) {
+        proxy = getYouTubeProxyStreamUrl(ytVideoId);
+      }
+      if (proxy) {
+        return { uri: proxy };
       }
     }
 
@@ -2194,6 +2196,10 @@ export const PlayerProvider = ({ children }) => {
           dur = Math.round(status.duration * 1000);
           setPlaybackDuration(dur);
         }
+        if (typeof status.playing === 'boolean') {
+          setIsPlaying(status.playing);
+          isPlayingRef.current = status.playing;
+        }
 
         // Live check for upcoming end of track crossfade
         if (pos !== null) {
@@ -2285,10 +2291,11 @@ export const PlayerProvider = ({ children }) => {
 
       if (player) {
         try {
-          if (typeof player.replace === 'function') {
-            player.replace(source);
-          } else {
+          const isYtTrack = Boolean(track?.isStreamingTrack || track?.isYoutubeSong || String(track?._id || track?.id || '').startsWith('yt-'));
+          if (isYtTrack || typeof player.replace !== 'function') {
             needNewPlayer = true;
+          } else {
+            player.replace(source);
           }
         } catch (err) {
           needNewPlayer = true;

@@ -127,7 +127,7 @@ export const fetchYouTubeOEmbed = async (urlOrId) => {
 
 // Resilient backend streaming proxy URL for YouTube tracks (bypasses Google's 403 IP locks)
 export const getYouTubeProxyStreamUrl = (videoId) => {
-  const host = cachedWorkingHost || 'https://pulsesound.onrender.com';
+  const host = cachedWorkingHost || 'http://10.92.55.4:4000';
   return `${host}/api/youtube/stream/${videoId}`;
 };
 
@@ -164,6 +164,19 @@ export const isMockOrLegacySong = (s) => {
   const streamUrl96k = s.streamUrl96k;
   const streamUrl128k = s.streamUrl128k;
 
+  const fileStr = typeof file === 'string' ? file : '';
+
+  // Active user-initiated YouTube streaming tracks are ALWAYS playable — NEVER block them!
+  if (
+    s.isStreamingTrack === true ||
+    s.isLiveStream === true ||
+    id.startsWith('yt-') ||
+    Boolean(s.proxyStreamUrl) ||
+    fileStr.includes('/api/youtube/stream')
+  ) {
+    return false;
+  }
+
   // Predefined mock song numeric IDs (0, 1, 2) or mock identifiers
   if (id === '0' || id === '1' || id === '2' || s.id === 0 || s.id === 1 || s.id === 2) return true;
   if (id.startsWith('mock-') || id.startsWith('local-')) return true;
@@ -189,13 +202,7 @@ export const isMockOrLegacySong = (s) => {
   // Predefined bundled asset number (from require('./song1.mp3'))
   if (typeof file === 'number') return true;
 
-  // Active user-initiated YouTube streaming tracks are ALWAYS playable
-  if (s.isStreamingTrack === true || s.isLiveStream === true) {
-    return false;
-  }
-
   // DEAD / UNWANTED DIRECT YOUTUBE STREAMS (Non-Cloudinary, expired googlevideo links)
-  const fileStr = typeof file === 'string' ? file : '';
   const origStr = typeof originalFile === 'string' ? originalFile : '';
   const s96Str = typeof streamUrl96k === 'string' ? streamUrl96k : '';
   const s128Str = typeof streamUrl128k === 'string' ? streamUrl128k : '';
@@ -254,6 +261,26 @@ export const normalizeBackendSong = (song, index = 0) => {
     ? { uri: song.image.uri }
     : song.image;
 
+  const rawId = String(song._id || song.id || '');
+  const ytVideoId = song.youtubeVideoId ||
+    (rawId.startsWith('yt-') ? rawId.replace('yt-', '') : '') ||
+    extractYouTubeVideoId(song.file) ||
+    extractYouTubeVideoId(song.originalFile) ||
+    '';
+
+  const isYt = Boolean(song.isStreamingTrack || song.isYoutubeSong || ytVideoId || rawId.startsWith('yt-'));
+  const host = cachedWorkingHost || 'http://10.92.55.4:4000';
+
+  let proxyUrl = song.proxyStreamUrl;
+  if (!proxyUrl && ytVideoId) {
+    proxyUrl = `${host}/api/youtube/stream/${ytVideoId}`;
+  } else if (proxyUrl && proxyUrl.includes('localhost') && Platform.OS === 'android') {
+    proxyUrl = proxyUrl.replace('localhost:4000', host.replace(/https?:\/\//, ''));
+  }
+
+  // For YouTube tracks, prefer the proxy stream URL because Google Video direct URLs are IP-locked
+  const activeFile = (isYt && proxyUrl) ? proxyUrl : (song.streamUrl96k || song.file);
+
   return {
     id: song._id || `backend-song-${index}`,
     _id: song._id,
@@ -264,18 +291,18 @@ export const normalizeBackendSong = (song, index = 0) => {
     duration: song.duration || '3:00',
     durationMillis: song.durationMillis || 180000,
     image: imageSource,
-    file: song.streamUrl96k || song.file, // Progressive 96kbps stream for ultra-fast startup
+    file: activeFile,
     video: song.video || '',
     videoPublicId: song.videoPublicId || '',
-    streamUrl96k: song.streamUrl96k || song.file,
-    streamUrl128k: song.streamUrl128k || song.file,
-    originalFile: song.originalFile || song.file,
+    streamUrl96k: activeFile,
+    streamUrl128k: activeFile,
+    originalFile: activeFile,
     fileSize: song.fileSize || 0,
-    youtubeVideoId: song.youtubeVideoId || '',
-    isYoutubeSong: Boolean(song.isYoutubeSong || song.youtubeVideoId),
-    isStreamingTrack: Boolean(song.isStreamingTrack),
-    proxyStreamUrl: song.proxyStreamUrl || '',
-    isBackend: Boolean(song.isBackend !== false),
+    youtubeVideoId: ytVideoId,
+    isYoutubeSong: isYt,
+    isStreamingTrack: isYt,
+    proxyStreamUrl: proxyUrl || '',
+    isBackend: Boolean(song.isBackend !== false && !isYt),
   };
 };
 

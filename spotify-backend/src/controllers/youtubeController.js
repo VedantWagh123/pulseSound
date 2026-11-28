@@ -136,10 +136,12 @@ export const resolveYouTube = async (req, res) => {
         const proxyStreamUrl = `${hostUrl}/api/youtube/stream/${videoId}`;
 
         // Construct high-performance streaming track object (avoids temporary garbage in MongoDB)
+        // Note: 'file' points directly to proxyStreamUrl to avoid Google 403 IP-lock on mobile devices!
         const streamingSong = songDoc ? {
             ...songDoc.toObject(),
-            file: formatUrl,
+            file: proxyStreamUrl,
             proxyStreamUrl,
+            directStreamUrl: formatUrl,
             isStreamingTrack: true,
         } : {
             _id: `yt-${videoId}`,
@@ -149,11 +151,12 @@ export const resolveYouTube = async (req, res) => {
             album: "YouTube Stream",
             artist: details.artist,
             image: details.image,
-            file: formatUrl,
+            file: proxyStreamUrl,
             proxyStreamUrl,
-            originalFile: formatUrl,
-            streamUrl96k: formatUrl,
-            streamUrl128k: formatUrl,
+            directStreamUrl: formatUrl,
+            originalFile: proxyStreamUrl,
+            streamUrl96k: proxyStreamUrl,
+            streamUrl128k: proxyStreamUrl,
             duration: details.duration,
             durationMillis: details.durationMillis,
             bitrate: details.bitrate,
