@@ -1064,6 +1064,7 @@ export const PlayerProvider = ({ children }) => {
 
   // Audio Player References & State
   const nativePlayerRef = useRef(null);
+  const isInitiatingPlayRef = useRef(false);
   const statusSubRef = useRef(null);
   const timerRef = useRef(null);
   const isRepeatRef = useRef(isRepeat);
@@ -1110,6 +1111,17 @@ export const PlayerProvider = ({ children }) => {
     }
 
     return (songsRef.current || []).filter((s) => !isMockOrLegacySong(s));
+  };
+
+  const appendToActiveQueue = (newSongs) => {
+    const list = (Array.isArray(newSongs) ? newSongs : [newSongs]).filter(Boolean).filter((s) => !isMockOrLegacySong(s));
+    if (list.length === 0) return;
+    setActiveQueue((prev) => {
+      const currentList = Array.isArray(prev) ? prev : [];
+      const updated = [...currentList, ...list];
+      activeQueueRef.current = updated;
+      return updated;
+    });
   };
   const normalizeVolumeRef = useRef(normalizeVolume);
   normalizeVolumeRef.current = normalizeVolume;
@@ -2301,21 +2313,21 @@ export const PlayerProvider = ({ children }) => {
           setPlaybackDuration(dur);
         }
         if (typeof status.playing === 'boolean') {
-          if (status.playing) {
+          if (status.playing || status.playbackState === 'playing') {
             setIsPlaying(true);
             isPlayingRef.current = true;
+          } else if (status.playbackState === 'paused' || status.playbackState === 'stopped') {
+            if (!isInitiatingPlayRef.current) {
+              setIsPlaying(false);
+              isPlayingRef.current = false;
+            }
           } else if (
-            status.playbackState === 'paused' ||
-            status.playbackState === 'stopped' ||
-            status.playbackState === 'idle'
-          ) {
-            setIsPlaying(false);
-            isPlayingRef.current = false;
-          } else if (
+            !isInitiatingPlayRef.current &&
             !status.isBuffering &&
             !status.isLoading &&
             status.playbackState !== 'buffering' &&
-            status.playbackState !== 'loading'
+            status.playbackState !== 'loading' &&
+            status.playbackState !== 'idle'
           ) {
             setIsPlaying(false);
             isPlayingRef.current = false;
@@ -2480,6 +2492,7 @@ export const PlayerProvider = ({ children }) => {
   };
 
   const tryNativePause = () => {
+    isInitiatingPlayRef.current = false;
     stop8DRotation();
     try {
       if (nativePlayerRef.current && typeof nativePlayerRef.current.pause === 'function') {
@@ -2737,6 +2750,10 @@ export const PlayerProvider = ({ children }) => {
     const dur = parseDurationToMillis(track.duration);
     setPlaybackDuration(dur);
     setIsPlaying(true);
+    isInitiatingPlayRef.current = true;
+    setTimeout(() => {
+      isInitiatingPlayRef.current = false;
+    }, 2800);
     setBeatCount(0);
     setAudioEnergy(0.08);
     setBassEnergy(0.08);
@@ -3036,6 +3053,9 @@ export const PlayerProvider = ({ children }) => {
         removeSongFromPlaylist,
         toggleSongInPlaylist,
         playTrack,
+        activeQueue,
+        setActiveQueue,
+        appendToActiveQueue,
         togglePlayPause,
         dismissCurrentTrack,
         setCurrentTrack,

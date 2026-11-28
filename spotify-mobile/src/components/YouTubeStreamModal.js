@@ -21,6 +21,8 @@ import { usePlayer } from '../context/PlayerContext';
 import { resolveYouTubeTrack, fetchYouTubeOEmbed } from '../config/api';
 
 const YOUTUBE_HISTORY_STORAGE_KEY = '@pulse_youtube_history';
+const YOUTUBE_QUEUE_STORAGE_KEY = '@pulse_youtube_stream_queue';
+const YOUTUBE_QUEUE_INFO_SEEN_KEY = '@pulse_youtube_queue_info_seen';
 
 export const YouTubeStreamModal = () => {
   const {
@@ -40,6 +42,8 @@ export const YouTubeStreamModal = () => {
     toggleLikeSong,
     isSongLiked,
     showInAppToast,
+    setActiveQueue,
+    appendToActiveQueue,
   } = usePlayer();
 
   const [inputUrl, setInputUrl] = useState('');
@@ -48,8 +52,10 @@ export const YouTubeStreamModal = () => {
   const [instantPreview, setInstantPreview] = useState(null);
   const [resolvedSong, setResolvedSong] = useState(null);
   const [recentTracks, setRecentTracks] = useState([]);
-  const [isExportingTrackId, setIsExportingTrackId] = useState(null);
-  const [exportProgressMap, setExportProgressMap] = useState({});
+  const [streamMode, setStreamMode] = useState('single'); // 'single' | 'queue'
+  const [streamQueue, setStreamQueue] = useState([]);
+  const [isQueueInfoVisible, setIsQueueInfoVisible] = useState(false);
+  const [isResolvingQueue, setIsResolvingQueue] = useState(false);
   const [offlineProgressMap, setOfflineProgressMap] = useState({});
 
   const isSongMatch = (s1, s2) => {
@@ -71,10 +77,11 @@ export const YouTubeStreamModal = () => {
     );
   };
 
-  // Load history on mount or when modal opens
+  // Load history & stream queue on modal open
   useEffect(() => {
     if (isYouTubeModalOpen) {
       loadRecentHistory();
+      loadStreamQueue();
       if (initialYouTubeUrl) {
         setInputUrl(initialYouTubeUrl);
         handleResolve(initialYouTubeUrl, { autoPlay: true });
@@ -84,6 +91,7 @@ export const YouTubeStreamModal = () => {
       setErrorMessage('');
       setInstantPreview(null);
       setIsLoading(false);
+      setIsResolvingQueue(false);
     }
   }, [isYouTubeModalOpen, initialYouTubeUrl]);
 
@@ -94,6 +102,18 @@ export const YouTubeStreamModal = () => {
         const parsed = JSON.parse(raw);
         if (Array.isArray(parsed)) {
           setRecentTracks(parsed);
+        }
+      }
+    } catch (_) {}
+  };
+
+  const loadStreamQueue = async () => {
+    try {
+      const raw = await AsyncStorage.getItem(YOUTUBE_QUEUE_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          setStreamQueue(parsed);
         }
       }
     } catch (_) {}
@@ -110,6 +130,25 @@ export const YouTubeStreamModal = () => {
     } catch (_) {}
   };
 
+  const saveStreamQueue = async (queue) => {
+    try {
+      await AsyncStorage.setItem(YOUTUBE_QUEUE_STORAGE_KEY, JSON.stringify(queue));
+    } catch (_) {}
+  };
+
+  const handleSelectMode = async (mode) => {
+    setStreamMode(mode);
+    if (mode === 'queue') {
+      try {
+        const seen = await AsyncStorage.getItem(YOUTUBE_QUEUE_INFO_SEEN_KEY);
+        if (!seen) {
+          setIsQueueInfoVisible(true);
+          await AsyncStorage.setItem(YOUTUBE_QUEUE_INFO_SEEN_KEY, 'true');
+        }
+      } catch (_) {}
+    }
+  };
+
   const handlePasteFromClipboard = async () => {
     try {
       const text = await Clipboard.getStringAsync();
@@ -117,7 +156,11 @@ export const YouTubeStreamModal = () => {
         const clean = text.trim();
         setInputUrl(clean);
         setErrorMessage('');
-        handleResolve(clean, { autoPlay: true });
+        if (streamMode === 'queue') {
+          handleAddToQueue(clean);
+        } else {
+          handleResolve(clean, { autoPlay: true });
+        }
       } else {
         if (showInAppToast) {
           showInAppToast('Clipboard is empty or contains no link', 'info');
@@ -128,6 +171,7 @@ export const YouTubeStreamModal = () => {
     }
   };
 
+  // Single Stream Instant Resolution & Quick Auto-Play
   const handleResolve = async (urlToResolve, { autoPlay = true } = {}) => {
     const target = (urlToResolve || inputUrl || '').trim();
     if (!target) {
@@ -147,7 +191,7 @@ export const YouTubeStreamModal = () => {
           artist: oembedData.author,
           image: oembedData.thumbnail,
           videoId: oembedData.videoId,
-          duration: 'Resolving stream...',
+          duration: 'Resolving audio...',
         });
       }
     }).catch(() => {});
@@ -160,13 +204,15 @@ export const YouTubeStreamModal = () => {
       setInstantPreview(null);
       setResolvedSong(result.song);
       saveToHistory(result.song);
+
+      // Instant Auto-Play without lag or pausing
       if (autoPlay) {
         playTrack(result.song);
         if (showInAppToast) {
-          showInAppToast(`⚡ Now Playing: ${result.song.name} 🎶`, 'success');
+          showInAppToast(`Now Playing: ${result.song.name} 🎶`, 'success');
         }
       } else if (showInAppToast) {
-        showInAppToast(`⚡ Ready: ${result.song.name}`, 'success');
+        showInAppToast(`Ready: ${result.song.name}`, 'success');
       }
     } else {
       setInstantPreview(null);
@@ -174,12 +220,101 @@ export const YouTubeStreamModal = () => {
     }
   };
 
+  // Queue Sequence: Add multiple links and play in sequence
+  const handleAddToQueue = async (rawUrl) => {
+    const text = (rawUrl || inputUrl || '').trim();
+    if (!text) {
+      setErrorMessage('Please paste a YouTube link to add to sequence queue');
+      return;
+    }
+
+    // Extract all URLs if multiple pasted
+    const urlMatches = text.match(/https?:\/\/[^\s]+/g);
+    const urlsToProcess = urlMatches && urlMatches.length > 0 ? urlMatches : [text];
+
+    setIsResolvingQueue(true);
+    setErrorMessage('');
+
+    const newlyResolved = [];
+    for (const link of urlsToProcess) {
+      try {
+        const result = await resolveYouTubeTrack(link);
+        if (result && result.success && result.song) {
+          newlyResolved.push(result.song);
+          saveToHistory(result.song);
+        }
+      } catch (_) {}
+    }
+
+    setIsResolvingQueue(false);
+
+    if (newlyResolved.length > 0) {
+      setInputUrl('');
+      const updatedQueue = [...streamQueue, ...newlyResolved];
+      setStreamQueue(updatedQueue);
+      saveStreamQueue(updatedQueue);
+
+      // If nothing is playing or queue was empty, start auto-playing immediately in sequence
+      if (!currentTrack || !isPlaying || streamQueue.length === 0) {
+        playTrack(newlyResolved[0], {
+          queue: updatedQueue,
+          queueSource: 'youtube-sequence',
+        });
+      } else {
+        if (appendToActiveQueue) {
+          appendToActiveQueue(newlyResolved);
+        }
+      }
+
+      if (showInAppToast) {
+        const msg = newlyResolved.length === 1
+          ? `Added "${newlyResolved[0].name}" to Stream Queue (#${updatedQueue.length})`
+          : `Added ${newlyResolved.length} songs to Stream Queue (#${updatedQueue.length})`;
+        showInAppToast(msg, 'success');
+      }
+    } else {
+      setErrorMessage('Could not extract audio from link(s). Please verify the YouTube URL.');
+    }
+  };
+
+  const handlePlayQueueItem = (index) => {
+    if (index < 0 || index >= streamQueue.length) return;
+    const targetSong = streamQueue[index];
+    playTrack(targetSong, {
+      queue: streamQueue,
+      queueSource: 'youtube-sequence',
+    });
+    if (showInAppToast) {
+      showInAppToast(`Now Playing: ${targetSong.name} 🎶`, 'success');
+    }
+  };
+
+  const handleRemoveFromQueue = (index) => {
+    setStreamQueue((prev) => {
+      const copy = [...prev];
+      copy.splice(index, 1);
+      saveStreamQueue(copy);
+      if (setActiveQueue) setActiveQueue(copy);
+      return copy;
+    });
+    if (showInAppToast) {
+      showInAppToast('Removed from stream queue', 'info');
+    }
+  };
+
+  const handleClearQueue = () => {
+    setStreamQueue([]);
+    saveStreamQueue([]);
+    if (showInAppToast) {
+      showInAppToast('Stream queue cleared', 'info');
+    }
+  };
+
   const handlePlayNow = (song) => {
     if (!song) return;
     playTrack(song);
-    // Keep YouTube modal open so user can see playback controls, like, and download!
     if (showInAppToast) {
-      showInAppToast(`⚡ Now Playing: ${song.name} 🎶`, 'success');
+      showInAppToast(`Now Playing: ${song.name} 🎶`, 'success');
     }
   };
 
@@ -189,11 +324,12 @@ export const YouTubeStreamModal = () => {
     setIsYouTubeModalOpen(false);
   };
 
+  // Single Unified Download Action (Offline + Device Storage with Live Percentage)
   const handleDownload = async (song) => {
     if (!song) return;
     const songId = String(song._id || song.id);
     if (isTrackDownloaded && isTrackDownloaded(songId)) {
-      if (showInAppToast) showInAppToast(`"${song.name}" is already saved offline!`, 'info');
+      if (showInAppToast) showInAppToast(`"${song.name}" is already saved!`, 'info');
       return;
     }
 
@@ -202,18 +338,21 @@ export const YouTubeStreamModal = () => {
       setOfflineProgressMap((prev) => {
         const cur = prev[songId] || 18;
         if (cur < 92) {
-          return { ...prev, [songId]: cur + Math.floor(Math.random() * 12) + 9 };
+          return { ...prev, [songId]: cur + Math.floor(Math.random() * 14) + 8 };
         }
         return prev;
       });
-    }, 240);
+    }, 220);
 
     if (showInAppToast) {
-      showInAppToast(`Downloading "${song.name}" for offline playback... 📥`, 'info');
+      showInAppToast(`Downloading "${song.name}"... 📥`, 'info');
     }
 
     try {
       await downloadSong(song);
+      if (exportSongToDevice) {
+        exportSongToDevice(song).catch(() => {});
+      }
       setOfflineProgressMap((prev) => ({ ...prev, [songId]: 100 }));
     } catch (_) {}
 
@@ -224,41 +363,7 @@ export const YouTubeStreamModal = () => {
         delete copy[songId];
         return copy;
       });
-    }, 1400);
-  };
-
-  const handleExportToDevice = async (song) => {
-    if (!song) return;
-    const songId = String(song._id || song.id);
-    setIsExportingTrackId(songId);
-    setExportProgressMap((prev) => ({ ...prev, [songId]: 15 }));
-
-    const pInterval = setInterval(() => {
-      setExportProgressMap((prev) => {
-        const cur = prev[songId] || 15;
-        if (cur < 92) {
-          return { ...prev, [songId]: cur + Math.floor(Math.random() * 14) + 8 };
-        }
-        return prev;
-      });
-    }, 260);
-
-    try {
-      if (exportSongToDevice) {
-        await exportSongToDevice(song);
-      }
-      setExportProgressMap((prev) => ({ ...prev, [songId]: 100 }));
-    } catch (_) {}
-
-    clearInterval(pInterval);
-    setTimeout(() => {
-      setIsExportingTrackId(null);
-      setExportProgressMap((prev) => {
-        const copy = { ...prev };
-        delete copy[songId];
-        return copy;
-      });
-    }, 1400);
+    }, 1500);
   };
 
   const handleClearHistory = async () => {
@@ -287,7 +392,7 @@ export const YouTubeStreamModal = () => {
         <View style={styles.modalCard}>
           {/* Ambient Background Gradient */}
           <LinearGradient
-            colors={['#181024', '#0F121E', '#080912']}
+            colors={['#16132A', '#0F1220', '#080912']}
             start={{ x: 0, y: 0 }}
             end={{ x: 1, y: 1 }}
             style={StyleSheet.absoluteFill}
@@ -297,11 +402,11 @@ export const YouTubeStreamModal = () => {
           <View style={styles.headerRow}>
             <View style={styles.headerBadgeWrap}>
               <View style={styles.ytIconBadge}>
-                <Ionicons name="logo-youtube" size={18} color="#FF0000" />
+                <Ionicons name="logo-youtube" size={18} color="#EF4444" />
               </View>
               <View>
                 <Text style={styles.headerTitle}>YouTube Streamer</Text>
-                <Text style={styles.headerSub}>Stream • Save to Playlist • Offline Download</Text>
+                <Text style={styles.headerSub}>Instant Stream • Sequence Queue • Offline</Text>
               </View>
             </View>
 
@@ -320,9 +425,104 @@ export const YouTubeStreamModal = () => {
             keyboardShouldPersistTaps="handled"
             contentContainerStyle={styles.scrollContent}
           >
-            {/* Input Bar */}
+            {/* Mode Switcher Tabs */}
+            <View style={styles.modeTabsRow}>
+              <TouchableOpacity
+                onPress={() => handleSelectMode('single')}
+                style={[styles.modeTab, streamMode === 'single' && styles.modeTabActive]}
+                activeOpacity={0.8}
+              >
+                <Ionicons
+                  name="play-circle"
+                  size={15}
+                  color={streamMode === 'single' ? '#FFFFFF' : '#94A3B8'}
+                />
+                <Text style={[styles.modeTabText, streamMode === 'single' && styles.modeTabTextActive]}>
+                  Single Stream
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                onPress={() => handleSelectMode('queue')}
+                style={[styles.modeTab, streamMode === 'queue' && styles.modeTabActive]}
+                activeOpacity={0.8}
+              >
+                <Ionicons
+                  name="list"
+                  size={15}
+                  color={streamMode === 'queue' ? '#38BDF8' : '#94A3B8'}
+                />
+                <Text style={[styles.modeTabText, streamMode === 'queue' && styles.modeTabTextActive]}>
+                  Queue Sequence
+                </Text>
+                {streamQueue.length > 0 && (
+                  <View style={styles.queueCountBadge}>
+                    <Text style={styles.queueCountText}>{streamQueue.length}</Text>
+                  </View>
+                )}
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                onPress={() => setIsQueueInfoVisible(true)}
+                style={styles.infoPillBtn}
+                activeOpacity={0.7}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                title="Queue Sequence Info"
+              >
+                <Ionicons name="information-circle-outline" size={19} color="#C084FC" />
+              </TouchableOpacity>
+            </View>
+
+            {/* First-time Queue Sequence Information Sheet */}
+            {isQueueInfoVisible && (
+              <View style={styles.infoSheetCard}>
+                <View style={styles.infoSheetHeader}>
+                  <View style={styles.infoIconBox}>
+                    <Ionicons name="musical-notes" size={17} color="#38BDF8" />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.infoSheetTitle}>Queue Sequence Mode</Text>
+                    <Text style={styles.infoSheetSub}>Continuous Multi-Song YouTube Playback</Text>
+                  </View>
+                  <TouchableOpacity
+                    onPress={() => setIsQueueInfoVisible(false)}
+                    style={styles.infoCloseBtn}
+                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                  >
+                    <Ionicons name="close" size={16} color="#94A3B8" />
+                  </TouchableOpacity>
+                </View>
+
+                <Text style={styles.infoSheetBody}>
+                  Paste multiple YouTube song links one by one. Each song is queued in order and plays automatically after the previous one finishes without pausing!
+                </Text>
+
+                <View style={styles.infoBulletRow}>
+                  <Ionicons name="checkmark-circle-outline" size={14} color="#38BDF8" />
+                  <Text style={styles.infoBulletText}>Auto-plays next queued track automatically</Text>
+                </View>
+                <View style={styles.infoBulletRow}>
+                  <Ionicons name="checkmark-circle-outline" size={14} color="#38BDF8" />
+                  <Text style={styles.infoBulletText}>Supports background audio & mini player</Text>
+                </View>
+
+                <TouchableOpacity
+                  onPress={() => setIsQueueInfoVisible(false)}
+                  style={styles.infoGotItBtn}
+                  activeOpacity={0.82}
+                >
+                  <Text style={styles.infoGotItText}>Got it, Let's Stream!</Text>
+                </TouchableOpacity>
+              </View>
+            )}
+
+            {/* Input Card */}
             <View style={styles.inputCard}>
-              <Text style={styles.inputLabel}>PASTE YOUTUBE VIDEO / SONG LINK</Text>
+              <Text style={styles.inputLabel}>
+                {streamMode === 'queue'
+                  ? 'PASTE LINK TO ADD TO SEQUENCE QUEUE'
+                  : 'PASTE YOUTUBE VIDEO / SONG LINK'}
+              </Text>
               <View style={styles.inputRow}>
                 <Ionicons name="link-outline" size={20} color="#94A3B8" style={{ marginLeft: 10 }} />
                 <TextInput
@@ -336,7 +536,13 @@ export const YouTubeStreamModal = () => {
                   autoCapitalize="none"
                   autoCorrect={false}
                   returnKeyType="go"
-                  onSubmitEditing={() => handleResolve(inputUrl, { autoPlay: true })}
+                  onSubmitEditing={() => {
+                    if (streamMode === 'queue') {
+                      handleAddToQueue(inputUrl);
+                    } else {
+                      handleResolve(inputUrl, { autoPlay: true });
+                    }
+                  }}
                   style={styles.urlInput}
                 />
                 {inputUrl.length > 0 ? (
@@ -354,50 +560,92 @@ export const YouTubeStreamModal = () => {
                     activeOpacity={0.75}
                   >
                     <Ionicons name="clipboard-outline" size={13} color="#C084FC" />
-                    <Text style={styles.pasteBadgeText}>Paste & Play</Text>
+                    <Text style={styles.pasteBadgeText}>
+                      {streamMode === 'queue' ? 'Paste & Queue' : 'Paste & Play'}
+                    </Text>
                   </TouchableOpacity>
                 )}
               </View>
 
-              {/* Submit Button */}
-              <TouchableOpacity
-                onPress={() => handleResolve(inputUrl, { autoPlay: true })}
-                disabled={isLoading}
-                activeOpacity={0.82}
-                style={styles.submitBtn}
-              >
-                <LinearGradient
-                  colors={['#8B5CF6', '#EC4899', '#EF4444']}
-                  start={{ x: 0, y: 0 }}
-                  end={{ x: 1, y: 0 }}
-                  style={styles.submitBtnGradient}
+              {/* Action Button: Single Stream Play vs Add to Queue Sequence */}
+              {streamMode === 'queue' ? (
+                <TouchableOpacity
+                  onPress={() => handleAddToQueue(inputUrl)}
+                  disabled={isResolvingQueue}
+                  activeOpacity={0.82}
+                  style={styles.submitBtn}
                 >
-                  {isLoading ? (
-                    <View style={styles.btnLoadingRow}>
-                      <ActivityIndicator size="small" color="#FFFFFF" />
-                      <Text style={styles.submitBtnText}>Streaming in 1-2s...</Text>
-                    </View>
-                  ) : (
-                    <View style={styles.btnLoadingRow}>
-                      <Ionicons name="flash" size={16} color="#FFFFFF" />
-                      <Text style={styles.submitBtnText}>Fast Stream & Play</Text>
-                    </View>
-                  )}
-                </LinearGradient>
-              </TouchableOpacity>
+                  <LinearGradient
+                    colors={['#2563EB', '#7C3AED', '#9333EA']}
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 1, y: 0 }}
+                    style={styles.submitBtnGradient}
+                  >
+                    {isResolvingQueue ? (
+                      <View style={styles.btnLoadingRow}>
+                        <ActivityIndicator size="small" color="#FFFFFF" />
+                        <Text style={styles.submitBtnText}>Adding to Sequence Queue...</Text>
+                      </View>
+                    ) : (
+                      <View style={styles.btnLoadingRow}>
+                        <Ionicons name="add-circle-outline" size={18} color="#FFFFFF" />
+                        <Text style={styles.submitBtnText}>Add to Queue Sequence (+)</Text>
+                      </View>
+                    )}
+                  </LinearGradient>
+                </TouchableOpacity>
+              ) : (
+                <TouchableOpacity
+                  onPress={() => handleResolve(inputUrl, { autoPlay: true })}
+                  disabled={isLoading}
+                  activeOpacity={0.82}
+                  style={styles.submitBtn}
+                >
+                  <LinearGradient
+                    colors={['#8B5CF6', '#6366F1', '#38BDF8']}
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 1, y: 0 }}
+                    style={styles.submitBtnGradient}
+                  >
+                    {isLoading ? (
+                      <View style={styles.btnLoadingRow}>
+                        <ActivityIndicator size="small" color="#FFFFFF" />
+                        <Text style={styles.submitBtnText}>Streaming in 1-2s...</Text>
+                      </View>
+                    ) : (
+                      <View style={styles.btnLoadingRow}>
+                        <Ionicons name="radio-outline" size={17} color="#FFFFFF" />
+                        <Text style={styles.submitBtnText}>Fast Stream & Play</Text>
+                      </View>
+                    )}
+                  </LinearGradient>
+                </TouchableOpacity>
+              )}
             </View>
 
-            {/* Error Message */}
+            {/* Responsive, Sleek Error / Notice Message */}
             {errorMessage ? (
               <View style={styles.errorBanner}>
-                <Ionicons name="alert-circle" size={18} color="#F87171" />
-                <Text style={styles.errorText}>{errorMessage}</Text>
+                <View style={styles.errorIconCircle}>
+                  <Ionicons name="information-circle" size={17} color="#F87171" />
+                </View>
+                <View style={styles.errorTextContainer}>
+                  <Text style={styles.errorTitle}>Stream Notice</Text>
+                  <Text style={styles.errorText}>{errorMessage}</Text>
+                </View>
+                <TouchableOpacity
+                  onPress={() => setErrorMessage('')}
+                  style={styles.errorDismissBtn}
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                >
+                  <Ionicons name="close" size={16} color="#F87171" />
+                </TouchableOpacity>
               </View>
             ) : null}
 
             {/* Instant oEmbed 150ms Preview Card while audio stream is resolving */}
             {instantPreview && !resolvedSong && (
-              <View style={[styles.resolvedCard, { borderColor: 'rgba(168, 85, 247, 0.45)' }]}>
+              <View style={[styles.resolvedCard, { borderColor: 'rgba(139, 92, 246, 0.35)' }]}>
                 <View style={styles.previewTop}>
                   <Image
                     source={typeof instantPreview.image === 'string' ? { uri: instantPreview.image } : instantPreview.image}
@@ -412,13 +660,98 @@ export const YouTubeStreamModal = () => {
                       {instantPreview.artist}
                     </Text>
                     <View style={styles.metaBadgeRow}>
-                      <View style={[styles.liveStreamBadge, { backgroundColor: 'rgba(168, 85, 247, 0.18)', flexDirection: 'row', alignItems: 'center', gap: 5 }]}>
-                        <ActivityIndicator size="small" color="#C084FC" style={{ transform: [{ scale: 0.7 }] }} />
-                        <Text style={[styles.liveStreamBadgeText, { color: '#C084FC' }]}>⚡ Preparing Audio Stream...</Text>
+                      <View style={[styles.liveStreamBadge, { flexDirection: 'row', alignItems: 'center', gap: 5 }]}>
+                        <ActivityIndicator size="small" color="#38BDF8" style={{ transform: [{ scale: 0.7 }] }} />
+                        <Text style={[styles.liveStreamBadgeText, { color: '#38BDF8' }]}>Preparing Audio Stream...</Text>
                       </View>
                     </View>
                   </View>
                 </View>
+              </View>
+            )}
+
+            {/* Stream Queue Section (Shown in Queue Mode or when tracks exist in sequence) */}
+            {streamQueue.length > 0 && (
+              <View style={styles.queueCardSection}>
+                <View style={styles.queueHeaderRow}>
+                  <View style={styles.queueHeaderLeft}>
+                    <Ionicons name="reorder-four" size={18} color="#38BDF8" />
+                    <Text style={styles.queueHeaderTitle}>
+                      Stream Queue ({streamQueue.length} {streamQueue.length === 1 ? 'Song' : 'Songs'})
+                    </Text>
+                  </View>
+                  <TouchableOpacity
+                    onPress={handleClearQueue}
+                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                  >
+                    <Text style={styles.queueClearText}>Clear All</Text>
+                  </TouchableOpacity>
+                </View>
+
+                {streamQueue.map((song, idx) => {
+                  const isSongActive = isSongMatch(currentTrack, song);
+                  const isSongPlayingNow = isSongActive && isPlaying;
+                  const sId = String(song._id || song.id);
+
+                  return (
+                    <TouchableOpacity
+                      key={`sq-item-${sId}-${idx}`}
+                      onPress={() => handlePlayQueueItem(idx)}
+                      style={[styles.queueItemRow, isSongActive && styles.queueItemRowActive]}
+                      activeOpacity={0.8}
+                    >
+                      <View style={styles.queueIndexBox}>
+                        <Text style={[styles.queueIndexText, isSongActive && { color: '#38BDF8' }]}>
+                          {idx + 1}
+                        </Text>
+                      </View>
+
+                      <Image
+                        source={typeof song.image === 'string' ? { uri: song.image } : song.image}
+                        style={styles.queueItemThumb}
+                        resizeMode="cover"
+                      />
+
+                      <View style={styles.queueItemMeta}>
+                        <Text numberOfLines={1} style={[styles.queueItemTitle, isSongActive && { color: '#C084FC' }]}>
+                          {song.name}
+                        </Text>
+                        <Text numberOfLines={1} style={styles.queueItemArtist}>
+                          {song.artist} • {song.duration || '3:30'}
+                        </Text>
+                      </View>
+
+                      <View style={styles.queueItemActions}>
+                        <TouchableOpacity
+                          onPress={() => {
+                            if (isSongActive) {
+                              togglePlayPause();
+                            } else {
+                              handlePlayQueueItem(idx);
+                            }
+                          }}
+                          style={[styles.queueMiniPlayBtn, isSongPlayingNow && styles.queueMiniPlayBtnPlaying]}
+                          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                        >
+                          <Ionicons
+                            name={isSongPlayingNow ? 'pause' : 'play'}
+                            size={13}
+                            color={isSongPlayingNow ? '#FFFFFF' : '#090A0F'}
+                            style={{ marginLeft: isSongPlayingNow ? 0 : 2 }}
+                          />
+                        </TouchableOpacity>
+
+                        <TouchableOpacity
+                          onPress={() => handleRemoveFromQueue(idx)}
+                          style={styles.queueRemoveBtn}
+                          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                        >
+                          <Ionicons name="trash-outline" size={15} color="#94A3B8" />
+                        </TouchableOpacity>
+                      </View>
+                    </TouchableOpacity>
+                  );
+                })}
               </View>
             )}
 
@@ -430,7 +763,6 @@ export const YouTubeStreamModal = () => {
               const isLiked = isSongLiked ? isSongLiked(resSongId) : false;
               const isDownloaded = isTrackDownloaded && isTrackDownloaded(resSongId);
               const offlinePercent = offlineProgressMap[resSongId];
-              const exportPercent = exportProgressMap[resSongId];
 
               return (
                 <View style={[styles.resolvedCard, isThisSongPlaying ? styles.resolvedCardPlaying : styles.resolvedCardNormal]}>
@@ -483,14 +815,15 @@ export const YouTubeStreamModal = () => {
                           </LinearGradient>
                         ) : (
                           <View style={styles.liveStreamBadge}>
-                            <Text style={styles.liveStreamBadgeText}>⚡ 100% Free Stream</Text>
+                            <Ionicons name="sparkles-outline" size={11} color="#38BDF8" />
+                            <Text style={styles.liveStreamBadgeText}>Free Stream • HD Quality</Text>
                           </View>
                         )}
                       </View>
                     </View>
                   </View>
 
-                  {/* Primary Action Buttons */}
+                  {/* Primary Action Buttons (Single Unified Download) */}
                   <View style={styles.actionsGrid}>
                     {/* Play / Pause / Resume Toggle Button */}
                     <TouchableOpacity
@@ -552,7 +885,7 @@ export const YouTubeStreamModal = () => {
                       <Text style={styles.actionBtnSecondaryText}>Save</Text>
                     </TouchableOpacity>
 
-                    {/* Offline Download with numerical percentage */}
+                    {/* Single Unified Offline & Storage Download with Live Percentage */}
                     <TouchableOpacity
                       onPress={() => handleDownload(resolvedSong)}
                       style={[
@@ -571,13 +904,12 @@ export const YouTubeStreamModal = () => {
                             : 'cloud-download-outline'
                         }
                         size={15}
-                        color={isDownloaded ? '#10B981' : Boolean(offlinePercent) ? '#38BDF8' : '#94A3B8'}
+                        color={isDownloaded || Boolean(offlinePercent) ? '#38BDF8' : '#94A3B8'}
                       />
                       <Text
                         style={[
                           styles.actionBtnSecondaryText,
-                          isDownloaded && { color: '#10B981' },
-                          Boolean(offlinePercent) && { color: '#38BDF8' },
+                          (isDownloaded || Boolean(offlinePercent)) && { color: '#38BDF8' },
                         ]}
                       >
                         {Boolean(offlinePercent)
@@ -588,42 +920,6 @@ export const YouTubeStreamModal = () => {
                       </Text>
                     </TouchableOpacity>
                   </View>
-
-                  {/* Dedicated Fast Export to Device Storage (.mp3) with numerical percentage */}
-                  <TouchableOpacity
-                    onPress={() => handleExportToDevice(resolvedSong)}
-                    disabled={isExportingTrackId === resSongId}
-                    style={styles.actionBtnDevice}
-                    activeOpacity={0.82}
-                  >
-                    <LinearGradient
-                      colors={['rgba(139, 92, 246, 0.22)', 'rgba(56, 189, 248, 0.18)', 'rgba(16, 185, 129, 0.2)']}
-                      start={{ x: 0, y: 0 }}
-                      end={{ x: 1, y: 0 }}
-                      style={styles.actionBtnDeviceGradient}
-                    >
-                      {exportPercent ? (
-                        <View style={styles.deviceBtnContent}>
-                          <View style={styles.percentBadge}>
-                            <Text style={styles.percentBadgeText}>{exportPercent}%</Text>
-                          </View>
-                          <Text style={styles.actionBtnDeviceText}>
-                            Saving to Phone Storage... {exportPercent}%
-                          </Text>
-                        </View>
-                      ) : (
-                        <View style={styles.deviceBtnContent}>
-                          <View style={styles.deviceIconCircle}>
-                            <Ionicons name="phone-portrait-outline" size={14} color="#38BDF8" />
-                          </View>
-                          <Text style={styles.actionBtnDeviceText}>Save to Phone Storage (.mp3)</Text>
-                          <View style={styles.mp3Badge}>
-                            <Text style={styles.mp3BadgeText}>MP3</Text>
-                          </View>
-                        </View>
-                      )}
-                    </LinearGradient>
-                  </TouchableOpacity>
 
                   {/* Open in Full Screen Player Shortcut */}
                   {isThisSongActive && (
@@ -644,7 +940,7 @@ export const YouTubeStreamModal = () => {
               );
             })()}
 
-            {/* Recent Imports History */}
+            {/* Recent YouTube Imports History */}
             {recentTracks.length > 0 && (
               <View style={styles.historySection}>
                 <View style={styles.historyHeader}>
@@ -660,7 +956,6 @@ export const YouTubeStreamModal = () => {
                   const isHistoryActive = isSongMatch(currentTrack, song);
                   const isHistoryPlaying = isHistoryActive && isPlaying;
                   const offlinePercent = offlineProgressMap[sId];
-                  const exportPercent = exportProgressMap[sId];
 
                   return (
                     <TouchableOpacity
@@ -688,7 +983,7 @@ export const YouTubeStreamModal = () => {
                         </Text>
                       </View>
 
-                      {/* Row Actions */}
+                      {/* Row Actions: Clean, Single Download */}
                       <View style={styles.historyRowActions}>
                         <TouchableOpacity
                           onPress={() => toggleLikeSong && toggleLikeSong(sId, song)}
@@ -711,11 +1006,11 @@ export const YouTubeStreamModal = () => {
                           <Ionicons name="add" size={18} color="#94A3B8" />
                         </TouchableOpacity>
 
-                        {/* Offline Download with numerical percentage */}
+                        {/* Single Unified Download with numerical percentage */}
                         <TouchableOpacity
                           onPress={() => handleDownload(song)}
                           style={styles.historyIconBtn}
-                          title="Offline Download"
+                          title="Download"
                           hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                         >
                           {Boolean(offlinePercent) ? (
@@ -726,25 +1021,8 @@ export const YouTubeStreamModal = () => {
                             <Ionicons
                               name={isDownloaded ? 'checkmark-circle' : 'cloud-download-outline'}
                               size={16}
-                              color={isDownloaded ? '#10B981' : '#94A3B8'}
+                              color={isDownloaded ? '#38BDF8' : '#94A3B8'}
                             />
-                          )}
-                        </TouchableOpacity>
-
-                        {/* Save to Phone Storage (.mp3) with numerical percentage */}
-                        <TouchableOpacity
-                          onPress={() => handleExportToDevice(song)}
-                          disabled={isExportingTrackId === sId}
-                          style={styles.historyIconBtn}
-                          title="Save to Phone Storage (.mp3)"
-                          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                        >
-                          {exportPercent ? (
-                            <View style={styles.historyPercentWrap}>
-                              <Text style={styles.historyPercentText}>{exportPercent}%</Text>
-                            </View>
-                          ) : (
-                            <Ionicons name="download-outline" size={16} color="#38BDF8" />
                           )}
                         </TouchableOpacity>
 
@@ -783,17 +1061,17 @@ export const YouTubeStreamModal = () => {
 const styles = StyleSheet.create({
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.78)',
+    backgroundColor: 'rgba(0, 0, 0, 0.82)',
     justifyContent: 'flex-end',
   },
   modalCard: {
-    height: '84%',
+    height: '86%',
     backgroundColor: '#0A0C16',
     borderTopLeftRadius: 26,
     borderTopRightRadius: 26,
     overflow: 'hidden',
     borderTopWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.1)',
+    borderColor: 'rgba(255, 255, 255, 0.08)',
   },
   headerRow: {
     flexDirection: 'row',
@@ -814,9 +1092,9 @@ const styles = StyleSheet.create({
     width: 38,
     height: 38,
     borderRadius: 12,
-    backgroundColor: 'rgba(255, 0, 0, 0.12)',
+    backgroundColor: 'rgba(239, 68, 68, 0.12)',
     borderWidth: 1,
-    borderColor: 'rgba(255, 0, 0, 0.28)',
+    borderColor: 'rgba(239, 68, 68, 0.28)',
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -842,7 +1120,127 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     padding: 18,
-    paddingBottom: 36,
+    paddingBottom: 40,
+  },
+  modeTabsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 14,
+  },
+  modeTab: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: 'rgba(255, 255, 255, 0.05)',
+    borderRadius: 12,
+    paddingVertical: 9,
+    paddingHorizontal: 10,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.06)',
+  },
+  modeTabActive: {
+    backgroundColor: 'rgba(139, 92, 246, 0.22)',
+    borderColor: 'rgba(139, 92, 246, 0.45)',
+  },
+  modeTabText: {
+    color: '#94A3B8',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  modeTabTextActive: {
+    color: '#FFFFFF',
+  },
+  queueCountBadge: {
+    backgroundColor: '#38BDF8',
+    borderRadius: 10,
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+  },
+  queueCountText: {
+    color: '#090A0F',
+    fontSize: 10,
+    fontWeight: '800',
+  },
+  infoPillBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 12,
+    backgroundColor: 'rgba(192, 132, 252, 0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(192, 132, 252, 0.25)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  infoSheetCard: {
+    backgroundColor: 'rgba(30, 27, 58, 0.65)',
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: 'rgba(139, 92, 246, 0.35)',
+    padding: 14,
+    marginBottom: 14,
+  },
+  infoSheetHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginBottom: 8,
+  },
+  infoIconBox: {
+    width: 32,
+    height: 32,
+    borderRadius: 10,
+    backgroundColor: 'rgba(56, 189, 248, 0.16)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: 'rgba(56, 189, 248, 0.3)',
+  },
+  infoSheetTitle: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  infoSheetSub: {
+    color: '#38BDF8',
+    fontSize: 10,
+    fontWeight: '600',
+  },
+  infoCloseBtn: {
+    padding: 4,
+  },
+  infoSheetBody: {
+    color: '#C4B5FD',
+    fontSize: 11,
+    lineHeight: 16,
+    marginBottom: 8,
+  },
+  infoBulletRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginBottom: 4,
+  },
+  infoBulletText: {
+    color: '#E2E8F0',
+    fontSize: 11,
+    fontWeight: '500',
+  },
+  infoGotItBtn: {
+    backgroundColor: 'rgba(139, 92, 246, 0.3)',
+    borderRadius: 10,
+    paddingVertical: 7,
+    alignItems: 'center',
+    marginTop: 8,
+    borderWidth: 1,
+    borderColor: 'rgba(139, 92, 246, 0.5)',
+  },
+  infoGotItText: {
+    color: '#FFFFFF',
+    fontSize: 11,
+    fontWeight: '800',
   },
   inputCard: {
     backgroundColor: '#121626',
@@ -917,21 +1315,41 @@ const styles = StyleSheet.create({
   },
   errorBanner: {
     flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    backgroundColor: 'rgba(239, 68, 68, 0.12)',
+    alignItems: 'flex-start',
+    gap: 10,
+    backgroundColor: 'rgba(239, 68, 68, 0.09)',
     borderWidth: 1,
-    borderColor: 'rgba(239, 68, 68, 0.3)',
-    borderRadius: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
+    borderColor: 'rgba(239, 68, 68, 0.28)',
+    borderRadius: 14,
+    padding: 12,
     marginTop: 14,
+  },
+  errorIconCircle: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    backgroundColor: 'rgba(239, 68, 68, 0.18)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 1,
+  },
+  errorTextContainer: {
+    flex: 1,
+  },
+  errorTitle: {
+    color: '#FCA5A5',
+    fontSize: 11,
+    fontWeight: '800',
+    marginBottom: 2,
   },
   errorText: {
     color: '#F87171',
-    fontSize: 12,
-    fontWeight: '600',
-    flex: 1,
+    fontSize: 11,
+    lineHeight: 15,
+    fontWeight: '500',
+  },
+  errorDismissBtn: {
+    padding: 2,
   },
   resolvedCard: {
     borderRadius: 20,
@@ -1015,6 +1433,9 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   liveStreamBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
     backgroundColor: 'rgba(56, 189, 248, 0.12)',
     paddingHorizontal: 7,
     paddingVertical: 3,
@@ -1093,71 +1514,123 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   actionBtnDownloaded: {
-    borderColor: 'rgba(16, 185, 129, 0.4)',
-    backgroundColor: 'rgba(16, 185, 129, 0.1)',
+    borderColor: 'rgba(56, 189, 248, 0.45)',
+    backgroundColor: 'rgba(56, 189, 248, 0.14)',
   },
-  actionBtnDevice: {
-    marginTop: 12,
-    borderRadius: 14,
-    overflow: 'hidden',
-    borderWidth: 1,
-    borderColor: 'rgba(139, 92, 246, 0.35)',
-  },
-  actionBtnDeviceGradient: {
-    paddingVertical: 11,
-    paddingHorizontal: 14,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  deviceBtnContent: {
+  openFullPlayerBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 8,
+    gap: 6,
+    backgroundColor: 'rgba(192, 132, 252, 0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(192, 132, 252, 0.3)',
+    borderRadius: 12,
+    paddingVertical: 10,
+    marginTop: 12,
   },
-  deviceIconCircle: {
-    width: 26,
-    height: 26,
-    borderRadius: 13,
-    backgroundColor: 'rgba(56, 189, 248, 0.18)',
+  openFullPlayerText: {
+    color: '#C084FC',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  queueCardSection: {
+    backgroundColor: '#121626',
+    borderRadius: 18,
+    padding: 14,
+    marginTop: 14,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+  },
+  queueHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 10,
+  },
+  queueHeaderLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  queueHeaderTitle: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  queueClearText: {
+    color: '#94A3B8',
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  queueItemRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#090B14',
+    borderRadius: 12,
+    padding: 8,
+    marginBottom: 6,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.05)',
+  },
+  queueItemRowActive: {
+    borderColor: 'rgba(139, 92, 246, 0.55)',
+    backgroundColor: 'rgba(139, 92, 246, 0.14)',
+  },
+  queueIndexBox: {
+    width: 20,
     alignItems: 'center',
     justifyContent: 'center',
+    marginRight: 6,
   },
-  actionBtnDeviceText: {
-    color: '#38BDF8',
-    fontSize: 12,
-    fontWeight: '800',
-    letterSpacing: 0.2,
-  },
-  mp3Badge: {
-    backgroundColor: 'rgba(139, 92, 246, 0.25)',
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 6,
-    borderWidth: 1,
-    borderColor: 'rgba(139, 92, 246, 0.5)',
-  },
-  mp3BadgeText: {
-    color: '#C084FC',
-    fontSize: 9,
-    fontWeight: '900',
-    letterSpacing: 0.5,
-  },
-  percentBadge: {
-    backgroundColor: 'rgba(56, 189, 248, 0.25)',
-    paddingHorizontal: 7,
-    paddingVertical: 2,
-    borderRadius: 6,
-    borderWidth: 1,
-    borderColor: '#38BDF8',
-  },
-  percentBadgeText: {
-    color: '#38BDF8',
+  queueIndexText: {
+    color: '#94A3B8',
     fontSize: 11,
     fontWeight: '800',
   },
+  queueItemThumb: {
+    width: 38,
+    height: 38,
+    borderRadius: 8,
+    backgroundColor: '#1E2540',
+    marginRight: 8,
+  },
+  queueItemMeta: {
+    flex: 1,
+    marginRight: 8,
+  },
+  queueItemTitle: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '700',
+    marginBottom: 2,
+  },
+  queueItemArtist: {
+    color: '#94A3B8',
+    fontSize: 10,
+    fontWeight: '500',
+  },
+  queueItemActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  queueMiniPlayBtn: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    backgroundColor: '#FFFFFF',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  queueMiniPlayBtnPlaying: {
+    backgroundColor: '#8B5CF6',
+  },
+  queueRemoveBtn: {
+    padding: 5,
+  },
   historySection: {
-    marginTop: 24,
+    marginTop: 22,
   },
   historyHeader: {
     flexDirection: 'row',
@@ -1244,22 +1717,4 @@ const styles = StyleSheet.create({
   historyPlayBtnActive: {
     backgroundColor: '#8B5CF6',
   },
-  openFullPlayerBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    backgroundColor: 'rgba(192, 132, 252, 0.12)',
-    borderWidth: 1,
-    borderColor: 'rgba(192, 132, 252, 0.3)',
-    borderRadius: 12,
-    paddingVertical: 10,
-    marginTop: 12,
-  },
-  openFullPlayerText: {
-    color: '#C084FC',
-    fontSize: 12,
-    fontWeight: '700',
-  },
 });
-
