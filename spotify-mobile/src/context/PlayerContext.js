@@ -1020,6 +1020,11 @@ export const PlayerProvider = ({ children }) => {
     triggeredForTrackId: null,
   });
   const crossfadeIntervalRef = useRef(null);
+  const isFullPlayerOpenRef = useRef(isFullPlayerOpen);
+  isFullPlayerOpenRef.current = isFullPlayerOpen;
+  const sampleSubRef = useRef(null);
+  const lastSampleUpdateRef = useRef(0);
+  const precacheTimeoutRef = useRef(null);
 
   // Web Audio DSP references for Web / browser playback
   const webAudioCtxRef = useRef(null);
@@ -1909,39 +1914,39 @@ export const PlayerProvider = ({ children }) => {
         // Direct Bypass: clean flat reference volume & reset speed
         stop8DRotation();
         safeSetPlaybackRate(nativePlayerRef.current, 1.0);
-        nativePlayerRef.current.volume = normalizeVolumeRef.current ? 0.75 : 0.82;
+        nativePlayerRef.current.volume = normalizeVolumeRef.current ? 0.88 : 1.0;
         return;
       }
 
-      // Base reference volume with generous upward headroom
-      const baseHeadroom = normalizeVolumeRef.current ? 0.62 : 0.68;
+      // Base reference volume with generous upward headroom (Full output volume)
+      const baseHeadroom = normalizeVolumeRef.current ? 0.88 : 1.0;
 
       // Analog-style soft saturation curve (Math.tanh): deep, punchy sub-bass without digital distortion
-      const bassPunch = Math.tanh((effBass * 1.2 + subBassVal * 0.9) * 0.12) * 0.26;
+      const bassPunch = Math.tanh((effBass * 1.2 + subBassVal * 0.9) * 0.12) * 0.12;
 
-      // Vocal clarity & presence (up to +0.18)
-      const vocalPresence = Math.tanh((effVocals * 1.1 + (isHeadphoneBoost ? 3.0 : 0)) * 0.10) * 0.18;
+      // Vocal clarity & presence (up to +0.08)
+      const vocalPresence = Math.tanh((effVocals * 1.1 + (isHeadphoneBoost ? 3.0 : 0)) * 0.10) * 0.08;
 
-      // Treble brilliance (up to +0.14)
-      const trebleAir = Math.tanh((effTreble * 1.1) * 0.08) * 0.14;
+      // Treble brilliance (up to +0.08)
+      const trebleAir = Math.tanh((effTreble * 1.1) * 0.08) * 0.08;
 
       // Budget Headphone excitation boost
-      const headphoneLoudness = isHeadphoneBoost ? 0.10 : 0;
+      const headphoneLoudness = isHeadphoneBoost ? 0.05 : 0;
 
       // Spatial soundstage presence headroom
-      const spatialLoudness = isSpatial360 ? (spatialDepth * 0.08) : 0;
+      const spatialLoudness = isSpatial360 ? (spatialDepth * 0.05) : 0;
 
       // Balance adjustment compensation
-      const balanceAtten = -Math.abs(effBalance / 100) * 0.08;
+      const balanceAtten = -Math.abs(effBalance / 100) * 0.05;
 
       // Multiband sum tilt
       const bandSum = targetBands.reduce((acc, b) => acc + (b.gain || 0), 0);
-      const eqTilt = (bandSum / 108) * 0.12;
+      const eqTilt = (bandSum / 108) * 0.06;
 
-      // Final volume is calculated with wide dynamic range: 0.25 (cut) to 1.0 (max boost)
+      // Final volume maintains full 0.80 - 1.0 volume without sudden drops
       const finalVolume = Math.min(
         1.0,
-        Math.max(0.25, baseHeadroom + bassPunch + vocalPresence + trebleAir + headphoneLoudness + spatialLoudness + balanceAtten + eqTilt)
+        Math.max(0.60, baseHeadroom + bassPunch + vocalPresence + trebleAir + headphoneLoudness + spatialLoudness + balanceAtten + eqTilt)
       );
 
       // 8D Audio Rotation Control:
@@ -2078,15 +2083,24 @@ export const PlayerProvider = ({ children }) => {
       try { statusSubRef.current.remove(); } catch (_) {}
       statusSubRef.current = null;
     }
+    if (sampleSubRef.current) {
+      try { sampleSubRef.current.remove(); } catch (_) {}
+      sampleSubRef.current = null;
+    }
 
-    // Enable native audio sampling if supported by platform
+    // Enable native audio sampling only if FullPlayer is actively open
     if (typeof player.setAudioSamplingEnabled === 'function') {
-      try { player.setAudioSamplingEnabled(true); } catch (_) {}
+      try { player.setAudioSamplingEnabled(Boolean(isFullPlayerOpenRef.current)); } catch (_) {}
     }
 
     try {
-      // Real-time audio waveform / PCM sampling listener
-      player.addListener('audioSampleUpdate', (sampleData) => {
+      // Real-time audio waveform / PCM sampling listener (Throttled & only active when FullPlayer is open)
+      sampleSubRef.current = player.addListener('audioSampleUpdate', (sampleData) => {
+        if (!isFullPlayerOpenRef.current) return;
+        const now = Date.now();
+        if (now - lastSampleUpdateRef.current < 90) return;
+        lastSampleUpdateRef.current = now;
+
         if (!sampleData || !sampleData.channels || sampleData.channels.length === 0) return;
         const frames = sampleData.channels[0].frames;
         if (!frames || frames.length === 0) return;
@@ -2134,7 +2148,6 @@ export const PlayerProvider = ({ children }) => {
         rollingEnergyAvgRef.current = rollingEnergyAvgRef.current * 0.82 + energy * 0.18;
         rollingBassAvgRef.current = rollingBassAvgRef.current * 0.80 + bass * 0.20;
 
-        const now = Date.now();
         if ((bass > rollingBassAvgRef.current * 1.28 || energy > rollingEnergyAvgRef.current * 1.32) && (bass > 0.14 || energy > 0.15)) {
           if (now - lastBeatTimeRef.current > 220) {
             lastBeatTimeRef.current = now;
@@ -2196,13 +2209,13 @@ export const PlayerProvider = ({ children }) => {
     }
   };
 
-  // Continuous beat & audio energy synchronization clock
+  // Continuous beat & audio energy synchronization clock (Only active when Full Player is visible)
   useEffect(() => {
-    if (!isPlaying) {
-      setAudioEnergy(0);
-      setBassEnergy(0);
-      setMidEnergy(0);
-      setTrebleEnergy(0);
+    if (!isPlaying || !isFullPlayerOpen) {
+      setAudioEnergy(0.25);
+      setBassEnergy(0.22);
+      setMidEnergy(0.25);
+      setTrebleEnergy(0.20);
       return;
     }
     const beatTimer = setInterval(() => {
@@ -2220,10 +2233,20 @@ export const PlayerProvider = ({ children }) => {
         setMidEnergy((prev) => Math.max(0.12, prev * 0.91));
         setTrebleEnergy((prev) => Math.max(0.08, prev * 0.89));
       }
-    }, 70);
+    }, 120);
 
     return () => clearInterval(beatTimer);
-  }, [isPlaying]);
+  }, [isPlaying, isFullPlayerOpen]);
+
+  // Dynamically activate/deactivate hardware audio sampling when FullPlayer opens/closes
+  useEffect(() => {
+    const player = nativePlayerRef.current;
+    if (player && typeof player.setAudioSamplingEnabled === 'function') {
+      try {
+        player.setAudioSamplingEnabled(Boolean(isFullPlayerOpen && isPlaying));
+      } catch (_) {}
+    }
+  }, [isFullPlayerOpen, isPlaying]);
 
   // Safely attempt native audio playback with DJ crossfade support & progressive streaming
   const tryNativePlay = async (track, seekMillis = null, crossfadeOptions = {}) => {
@@ -2251,6 +2274,11 @@ export const PlayerProvider = ({ children }) => {
       if (needNewPlayer) {
         if (player) {
           try { player.pause(); } catch (_) {}
+          try {
+            if (statusSubRef.current) { statusSubRef.current.remove(); statusSubRef.current = null; }
+            if (sampleSubRef.current) { sampleSubRef.current.remove(); sampleSubRef.current = null; }
+            if (typeof player.remove === 'function') player.remove();
+          } catch (_) {}
         }
         if (typeof createAudioPlayer === 'function') {
           // Progressive streaming: downloadFirst: false allows immediate playback
@@ -2545,6 +2573,11 @@ export const PlayerProvider = ({ children }) => {
       videoPublicId: track.videoPublicId || matched?.videoPublicId || '',
     };
 
+    // Immediately stop outgoing audio so old track never overlaps while resolving new track
+    if (nativePlayerRef.current) {
+      try { nativePlayerRef.current.pause(); } catch (_) {}
+    }
+
     setCurrentTrack(enrichedTrack);
     AsyncStorage.setItem('@pulse_sound_last_played_track', JSON.stringify(enrichedTrack)).catch(() => {});
     const initialSeek = typeof options.seekMillis === 'number' && options.seekMillis > 0 ? options.seekMillis : 0;
@@ -2561,31 +2594,38 @@ export const PlayerProvider = ({ children }) => {
     // Track active listening
     listenedSongsRef.current.add(String(songId));
 
-    // Automatic Full-Song Streaming Cache:
-    // Whenever a user starts playing a new song, automatically cache the complete audio file in the background.
-    if (!localUri && typeof track.file !== 'number') {
-      cacheStreamingSong(track)
-        .then((cachedPath) => {
-          if (cachedPath) {
-            refreshCachedSongIds().then((cIds) => {
-              setCachedSongIds(cIds);
-              refreshStorageInfo();
-            });
-          }
-        })
-        .catch((err) => {
-          console.log('Background auto-cache error:', err?.message);
-        });
+    // Clean up any pending pre-cache timer
+    if (precacheTimeoutRef.current) {
+      clearTimeout(precacheTimeoutRef.current);
+      precacheTimeoutRef.current = null;
     }
 
-    // Predictive Pre-Fetching: buffer upcoming tracks in background so next track plays with 0 delay!
-    try {
-      const trackList = getEffectiveTrackList();
-      const currentIndex = trackList.findIndex((s) => String(s._id || s.id) === String(songId));
-      if (currentIndex !== -1 && trackList.length > 1) {
-        precacheNextTracks(trackList, currentIndex, 2);
+    // Staggered Automatic Streaming Cache & Pre-fetching:
+    // Only pre-cache after user has been playing track for 4 seconds (avoids network thrashing on quick skips)
+    precacheTimeoutRef.current = setTimeout(() => {
+      const active = currentTrackRef.current;
+      if (active && String(active._id || active.id) === String(songId) && isPlayingRef.current) {
+        if (!localUri && typeof track.file !== 'number') {
+          cacheStreamingSong(track)
+            .then((cachedPath) => {
+              if (cachedPath) {
+                refreshCachedSongIds().then((cIds) => {
+                  setCachedSongIds(cIds);
+                  refreshStorageInfo();
+                });
+              }
+            })
+            .catch(() => {});
+        }
+        try {
+          const trackList = getEffectiveTrackList();
+          const currentIndex = trackList.findIndex((s) => String(s._id || s.id) === String(songId));
+          if (currentIndex !== -1 && trackList.length > 1) {
+            precacheNextTracks(trackList, currentIndex, 1);
+          }
+        } catch (_) {}
       }
-    } catch (_) {}
+    }, 4000);
   };
 
   // Play a specific track with advanced DJ Crossfade & Volume Normalization
@@ -2630,9 +2670,25 @@ export const PlayerProvider = ({ children }) => {
   // Dismiss currently playing track from mini player
   const dismissCurrentTrack = () => {
     setIsPlaying(false);
+    isPlayingRef.current = false;
     cancelCrossfade();
     tryNativePause();
+    if (precacheTimeoutRef.current) {
+      clearTimeout(precacheTimeoutRef.current);
+      precacheTimeoutRef.current = null;
+    }
+    if (nativePlayerRef.current) {
+      try {
+        if (statusSubRef.current) { statusSubRef.current.remove(); statusSubRef.current = null; }
+        if (sampleSubRef.current) { sampleSubRef.current.remove(); sampleSubRef.current = null; }
+        if (typeof nativePlayerRef.current.remove === 'function') {
+          nativePlayerRef.current.remove();
+        }
+      } catch (_) {}
+      nativePlayerRef.current = null;
+    }
     setCurrentTrack(null);
+    setPlaybackPosition(0);
   };
 
   // Next Track
@@ -2741,13 +2797,7 @@ export const PlayerProvider = ({ children }) => {
                 nextTrack();
               }
             }
-            return;
           }
-        }
-
-        // Smooth visual progression while audio stream initializes
-        if (isPlayingRef.current) {
-          setPlaybackPosition((prev) => prev + 500);
         }
       }, 500);
     } else {
