@@ -16,6 +16,10 @@ class PulseOverlayModule(private val reactContext: ReactApplicationContext) :
 
     companion object {
         var instance: PulseOverlayModule? = null
+
+        fun sendOverlayClosedEvent() {
+            instance?.sendOverlayClosed()
+        }
     }
 
     init {
@@ -188,6 +192,17 @@ class PulseOverlayModule(private val reactContext: ReactApplicationContext) :
             reactContext
                 .getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
                 .emit("onFloatingSeekTo", params)
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
+    fun sendOverlayClosed() {
+        try {
+            val params = Arguments.createMap()
+            reactContext
+                .getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
+                .emit("onFloatingOverlayClosed", params)
         } catch (e: Exception) {
             e.printStackTrace()
         }

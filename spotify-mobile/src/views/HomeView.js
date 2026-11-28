@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useRef, useEffect } from 'react';
-import { View, Text, StyleSheet, ScrollView, RefreshControl, TouchableOpacity, Image, Animated, Easing, Alert } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, RefreshControl, TouchableOpacity, Image, Animated, Easing, Alert, DeviceEventEmitter } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { Header } from '../components/Header';
@@ -151,8 +151,16 @@ export const HomeView = () => {
     isSystemOverlayRunning().then((active) => {
       if (mounted) setIsOverlayActive(active);
     });
+
+    const sub = DeviceEventEmitter.addListener('onFloatingOverlayClosed', () => {
+      if (mounted) {
+        setIsOverlayActive(false);
+      }
+    });
+
     return () => {
       mounted = false;
+      sub?.remove?.();
     };
   }, []);
 

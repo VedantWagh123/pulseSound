@@ -189,9 +189,9 @@ export const updateOverlayTrack = (
 
 /**
  * Initialize event bridge listeners for floating window actions
- * @param {Object} handlers - { onStreamUrl: (url) => void, onAddToQueue: (url) => void, onPlayPauseToggle: () => void, onNextTrack: () => void, onSeekTo: (sec) => void }
+ * @param {Object} handlers - { onStreamUrl: (url) => void, onAddToQueue: (url) => void, onPlayPauseToggle: () => void, onNextTrack: () => void, onSeekTo: (sec) => void, onOverlayClosed: () => void }
  */
-export const initOverlayBridge = ({ onStreamUrl, onAddToQueue, onPlayPauseToggle, onNextTrack, onSeekTo }) => {
+export const initOverlayBridge = ({ onStreamUrl, onAddToQueue, onPlayPauseToggle, onNextTrack, onSeekTo, onOverlayClosed }) => {
   if (Platform.OS !== 'android') return () => {};
 
   const subs = [];
@@ -229,6 +229,13 @@ export const initOverlayBridge = ({ onStreamUrl, onAddToQueue, onPlayPauseToggle
     }
   };
 
+  const handleClosed = () => {
+    AsyncStorage.setItem(OVERLAY_STORAGE_KEY, 'false').catch(() => {});
+    if (onOverlayClosed) {
+      onOverlayClosed();
+    }
+  };
+
   try {
     // 1. Direct DeviceEventEmitter (guaranteed receipt from RCTDeviceEventEmitter)
     subs.push(DeviceEventEmitter.addListener('onFloatingStreamUrl', handleUrl));
@@ -236,6 +243,7 @@ export const initOverlayBridge = ({ onStreamUrl, onAddToQueue, onPlayPauseToggle
     subs.push(DeviceEventEmitter.addListener('onFloatingPlayPauseToggle', handleToggle));
     subs.push(DeviceEventEmitter.addListener('onFloatingNextTrack', handleNext));
     subs.push(DeviceEventEmitter.addListener('onFloatingSeekTo', handleSeek));
+    subs.push(DeviceEventEmitter.addListener('onFloatingOverlayClosed', handleClosed));
 
     // 2. Fallback listener via NativeEventEmitter if initialized
     if (overlayEventEmitter) {
@@ -244,6 +252,7 @@ export const initOverlayBridge = ({ onStreamUrl, onAddToQueue, onPlayPauseToggle
       subs.push(overlayEventEmitter.addListener('onFloatingPlayPauseToggle', handleToggle));
       subs.push(overlayEventEmitter.addListener('onFloatingNextTrack', handleNext));
       subs.push(overlayEventEmitter.addListener('onFloatingSeekTo', handleSeek));
+      subs.push(overlayEventEmitter.addListener('onFloatingOverlayClosed', handleClosed));
     }
   } catch (err) {
     console.warn('[OverlayManager] Error setting up listeners:', err);

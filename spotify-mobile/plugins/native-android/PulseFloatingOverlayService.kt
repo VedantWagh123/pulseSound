@@ -992,14 +992,46 @@ class PulseFloatingOverlayService : Service() {
                     }
 
                     MotionEvent.ACTION_UP -> {
+                        val wasHoveringTrash = isHoveringTrash
                         hideTrashTarget()
                         val deltaX = abs(event.rawX - initialTouchX)
                         val deltaY = abs(event.rawY - initialTouchY)
                         val touchDuration = System.currentTimeMillis() - touchStartTime
 
-                        // 1. Dropped into Trash Bin -> Permanently close service
-                        if (isHoveringTrash) {
-                            stopSelf()
+                        // 1. Dropped into Trash Bin -> Permanently close and remove service immediately
+                        if (wasHoveringTrash) {
+                            trashContainer?.visibility = View.GONE
+                            bubbleContainer?.animate()
+                                ?.scaleX(0f)
+                                ?.scaleY(0f)
+                                ?.alpha(0f)
+                                ?.setDuration(160)
+                                ?.withEndAction {
+                                    try {
+                                        rootView?.visibility = View.GONE
+                                        if (rootView?.isAttachedToWindow == true) {
+                                            windowManager?.removeView(rootView)
+                                        }
+                                        if (trashContainer?.isAttachedToWindow == true) {
+                                            windowManager?.removeView(trashContainer)
+                                        }
+                                    } catch (e: Exception) {
+                                        e.printStackTrace()
+                                    }
+                                    stopForeground(true)
+                                    stopSelf()
+                                }
+                                ?.start()
+
+                            mainHandler.postDelayed({
+                                try {
+                                    rootView?.visibility = View.GONE
+                                    stopForeground(true)
+                                    stopSelf()
+                                } catch (_: Exception) {}
+                            }, 220)
+
+                            PulseOverlayModule.sendOverlayClosedEvent()
                             return true
                         }
 
@@ -1074,25 +1106,37 @@ class PulseFloatingOverlayService : Service() {
     }
 
     private fun checkTrashHover(rawX: Float, rawY: Float) {
-        val trashCenterX = screenWidth / 2f
-        val trashCenterY = screenHeight - (45 * density) - (trashSize / 2f)
+        val container = trashContainer ?: return
+        val loc = IntArray(2)
+        container.getLocationOnScreen(loc)
+        val trashLeft = loc[0]
+        val trashTop = loc[1]
+        val trashWidth = container.width.takeIf { it > 0 } ?: trashSize
+        val trashHeight = container.height.takeIf { it > 0 } ?: trashSize
+        val trashCenterX = trashLeft + (trashWidth / 2f)
+        val trashCenterY = trashTop + (trashHeight / 2f)
 
         val distX = rawX - trashCenterX
         val distY = rawY - trashCenterY
         val distance = sqrt((distX * distX + distY * distY).toDouble())
 
-        if (distance < (trashSize * 1.15)) {
+        // Generous, guaranteed detection zone:
+        // Either within radial distance OR in the bottom area near center
+        val inZone = distance < (trashSize * 1.5) ||
+                (rawY >= (trashTop - (35 * density)) && abs(rawX - (screenWidth / 2f)) < (trashSize * 1.3))
+
+        if (inZone) {
             if (!isHoveringTrash) {
                 isHoveringTrash = true
-                trashContainer?.animate()?.scaleX(1.25f)?.scaleY(1.25f)?.setDuration(120)?.start()
-                (trashContainer?.background as? GradientDrawable)?.setColor(Color.parseColor("#EF4444"))
+                container.animate()?.scaleX(1.35f)?.scaleY(1.35f)?.setDuration(120)?.start()
+                (container.background as? GradientDrawable)?.setColor(Color.parseColor("#EF4444"))
                 trashIconView?.text = "💥"
             }
         } else {
             if (isHoveringTrash) {
                 isHoveringTrash = false
-                trashContainer?.animate()?.scaleX(1.0f)?.scaleY(1.0f)?.setDuration(120)?.start()
-                (trashContainer?.background as? GradientDrawable)?.setColor(Color.parseColor("#DC2626"))
+                container.animate()?.scaleX(1.0f)?.scaleY(1.0f)?.setDuration(120)?.start()
+                (container.background as? GradientDrawable)?.setColor(Color.parseColor("#DC2626"))
                 trashIconView?.text = "🗑️"
             }
         }
