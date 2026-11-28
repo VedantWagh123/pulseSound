@@ -22,6 +22,7 @@ export const MiniPlayer = () => {
     nextTrack,
     setIsFullPlayerOpen,
     dismissCurrentTrack,
+    formatTime,
   } = usePlayer();
 
   const panX = useRef(new Animated.Value(0)).current;
@@ -155,14 +156,27 @@ export const MiniPlayer = () => {
               <Image source={currentTrackImage} style={styles.art} resizeMode="cover" />
             </View>
 
-            {/* Title & Desc */}
+            {/* Title & Live Progress */}
             <View style={styles.meta}>
               <Text numberOfLines={1} style={styles.title}>
                 {currentTrack.name}
               </Text>
-              <Text numberOfLines={1} style={styles.desc}>
-                {currentTrack.album || currentTrack.desc}
-              </Text>
+              <View style={styles.timeMetaRow}>
+                <Text numberOfLines={1} style={styles.desc}>
+                  {currentTrack.artist || currentTrack.album || currentTrack.desc || 'Pulse Sound'}
+                </Text>
+                <View style={styles.timePill}>
+                  <Text style={styles.timeElapsedText}>
+                    {formatTime ? formatTime(playbackPosition) : '0:00'}
+                  </Text>
+                  <Text style={styles.timeDividerText}>/</Text>
+                  <Text style={styles.timeRemainingText}>
+                    {playbackDuration > playbackPosition
+                      ? `-${formatTime ? formatTime(playbackDuration - playbackPosition) : '0:00'}`
+                      : formatTime ? formatTime(playbackDuration || 0) : '0:00'}
+                  </Text>
+                </View>
+              </View>
             </View>
 
             {/* Controls */}
@@ -248,16 +262,50 @@ const styles = StyleSheet.create({
   },
   meta: {
     flex: 1,
+    paddingRight: 6,
   },
   title: {
     color: '#F8FAFC',
-    fontSize: 14,
-    fontWeight: '700',
+    fontSize: 13,
+    fontWeight: '800',
     marginBottom: 2,
+  },
+  timeMetaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
   },
   desc: {
     color: '#A78BFA',
-    fontSize: 12,
+    fontSize: 11,
+    flexShrink: 1,
+    maxWidth: '52%',
+  },
+  timePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+    backgroundColor: 'rgba(56, 189, 248, 0.12)',
+    paddingHorizontal: 5,
+    paddingVertical: 1,
+    borderRadius: 5,
+    borderWidth: 1,
+    borderColor: 'rgba(56, 189, 248, 0.22)',
+  },
+  timeElapsedText: {
+    color: '#38BDF8',
+    fontSize: 10,
+    fontWeight: '800',
+  },
+  timeDividerText: {
+    color: 'rgba(255, 255, 255, 0.35)',
+    fontSize: 9,
+    fontWeight: '600',
+  },
+  timeRemainingText: {
+    color: '#C084FC',
+    fontSize: 10,
+    fontWeight: '800',
   },
   controls: {
     flexDirection: 'row',

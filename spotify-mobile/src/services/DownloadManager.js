@@ -883,17 +883,39 @@ export const downloadTrack = async (song, options = {}, onProgress = () => {}) =
 
     if (isYt) {
       try {
-        activeProgress.set(songId, 0.2);
-        notifySubscribers();
-        const res = await FileSystem.downloadAsync(targetUrl, targetFileDest);
-        if (res && res.uri) {
-          downloadResult = res;
-          fileInfo = await FileSystem.getInfoAsync(res.uri).catch(() => ({ exists: false, size: 0 }));
+        const downloadResumable = FileSystem.createDownloadResumable(
+          targetUrl,
+          targetFileDest,
+          {},
+          (downloadProgress) => {
+            const total = downloadProgress.totalBytesExpectedToWrite;
+            const written = downloadProgress.totalBytesWritten;
+            const progress = total > 0 ? written / total : 0.5;
+            const clamped = Math.min(0.98, Math.max(0.05, progress));
+            activeProgress.set(songId, clamped);
+            onProgress(clamped);
+            notifySubscribers();
+          }
+        );
+
+        activeTasks.set(songId, downloadResumable);
+        downloadResult = await downloadResumable.downloadAsync();
+        if (downloadResult?.uri) {
+          fileInfo = await FileSystem.getInfoAsync(downloadResult.uri).catch(() => ({ exists: false, size: 0 }));
         }
       } catch (ytErr) {
-        console.log('YouTube downloadAsync failed, trying fallback stream:', ytErr?.message);
+        console.log('YouTube resumable download failed, falling back to downloadAsync:', ytErr?.message);
+        try {
+          const res = await FileSystem.downloadAsync(targetUrl, targetFileDest);
+          if (res && res.uri) {
+            downloadResult = res;
+            fileInfo = await FileSystem.getInfoAsync(res.uri).catch(() => ({ exists: false, size: 0 }));
+          }
+        } catch (_) {}
+      } finally {
+        activeTasks.delete(songId);
       }
-      activeProgress.set(songId, 0.95);
+      activeProgress.set(songId, 1.0);
       notifySubscribers();
     } else {
       try {
@@ -1126,8 +1148,12 @@ export const clearAllDownloads = async () => {
 // Export / Save Track directly to Phone's Device Storage (.mp3 in Downloads / Music Library)
 // Works with any track including YouTube streams, Cloudinary CDN, and local tracks
 // =========================================================================
-export const exportTrackToDeviceStorage = async (song, onProgress = () => {}) => {
+export const exportTrackToDeviceStorage = async (song, options = {}, onProgress = () => {}) => {
   if (!song) return { success: false, message: 'Invalid song details' };
+  if (typeof options === 'function') {
+    onProgress = options;
+    options = {};
+  }
 
   try {
     await ensureDirectories();
@@ -1194,20 +1220,22 @@ export const exportTrackToDeviceStorage = async (song, onProgress = () => {}) =>
       console.log('MediaLibrary save note:', mediaErr?.message);
     }
 
-    // 4. Open Android / iOS Native Save Sheet (Allows direct save to Downloads folder, Files, or sharing)
-    try {
-      if (Sharing && typeof Sharing.isAvailableAsync === 'function') {
-        const canShare = await Sharing.isAvailableAsync();
-        if (canShare) {
-          await Sharing.shareAsync(sourceUri, {
-            mimeType: 'audio/mpeg',
-            dialogTitle: `Save "${cleanTitle}" to Device`,
-            UTI: 'public.mp3',
-          });
+    // 4. Open Android / iOS Native Save Sheet only when explicitly requested (keeps background downloading silent & lightning fast)
+    if (options && options.openShareSheet) {
+      try {
+        if (Sharing && typeof Sharing.isAvailableAsync === 'function') {
+          const canShare = await Sharing.isAvailableAsync();
+          if (canShare) {
+            await Sharing.shareAsync(sourceUri, {
+              mimeType: 'audio/mpeg',
+              dialogTitle: `Save "${cleanTitle}" to Device`,
+              UTI: 'public.mp3',
+            });
+          }
         }
+      } catch (shareErr) {
+        console.log('Sharing save note:', shareErr?.message);
       }
-    } catch (shareErr) {
-      console.log('Sharing save note:', shareErr?.message);
     }
 
     return {

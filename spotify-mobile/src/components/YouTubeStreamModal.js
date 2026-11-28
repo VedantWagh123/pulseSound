@@ -44,6 +44,9 @@ export const YouTubeStreamModal = () => {
     showInAppToast,
     setActiveQueue,
     appendToActiveQueue,
+    playbackPosition,
+    playbackDuration,
+    formatTime,
   } = usePlayer();
 
   const [inputUrl, setInputUrl] = useState('');
@@ -324,7 +327,7 @@ export const YouTubeStreamModal = () => {
     setIsYouTubeModalOpen(false);
   };
 
-  // Single Unified Download Action (Offline + Device Storage with Live Percentage)
+  // Single Unified Fast Download (Offline & Local Storage with Live Percentage)
   const handleDownload = async (song) => {
     if (!song) return;
     const songId = String(song._id || song.id);
@@ -333,37 +336,50 @@ export const YouTubeStreamModal = () => {
       return;
     }
 
-    setOfflineProgressMap((prev) => ({ ...prev, [songId]: 18 }));
+    setOfflineProgressMap((prev) => ({ ...prev, [songId]: 15 }));
+    let cur = 15;
     const pInterval = setInterval(() => {
-      setOfflineProgressMap((prev) => {
-        const cur = prev[songId] || 18;
-        if (cur < 92) {
-          return { ...prev, [songId]: cur + Math.floor(Math.random() * 14) + 8 };
-        }
-        return prev;
-      });
-    }, 220);
+      if (cur < 92) {
+        cur += Math.floor(Math.random() * 12) + 9;
+        setOfflineProgressMap((prev) => ({ ...prev, [songId]: Math.min(92, cur) }));
+      }
+    }, 150);
 
     if (showInAppToast) {
-      showInAppToast(`Downloading "${song.name}"... 📥`, 'info');
+      showInAppToast(`Fast downloading "${song.name}"... 📥`, 'info');
     }
 
     try {
-      await downloadSong(song);
-      if (exportSongToDevice) {
-        exportSongToDevice(song).catch(() => {});
+      const res = await downloadSong(song);
+      clearInterval(pInterval);
+      if (res && res.success) {
+        setOfflineProgressMap((prev) => ({ ...prev, [songId]: 100 }));
+        if (showInAppToast) {
+          showInAppToast(`Saved "${song.name}" for 100% offline playback!`, 'success');
+        }
+      } else {
+        setOfflineProgressMap((prev) => {
+          const copy = { ...prev };
+          delete copy[songId];
+          return copy;
+        });
       }
-      setOfflineProgressMap((prev) => ({ ...prev, [songId]: 100 }));
-    } catch (_) {}
+    } catch (_) {
+      clearInterval(pInterval);
+      setOfflineProgressMap((prev) => {
+        const copy = { ...prev };
+        delete copy[songId];
+        return copy;
+      });
+    }
 
-    clearInterval(pInterval);
     setTimeout(() => {
       setOfflineProgressMap((prev) => {
         const copy = { ...prev };
         delete copy[songId];
         return copy;
       });
-    }, 1500);
+    }, 1200);
   };
 
   const handleClearHistory = async () => {
@@ -823,6 +839,39 @@ export const YouTubeStreamModal = () => {
                     </View>
                   </View>
 
+                  {/* Live Progress Bar with Time Elapsed & Remaining */}
+                  {isThisSongActive && (
+                    <View style={styles.cardProgressWrap}>
+                      <View style={styles.cardProgressBarBg}>
+                        <LinearGradient
+                          colors={['#8B5CF6', '#38BDF8']}
+                          start={{ x: 0, y: 0 }}
+                          end={{ x: 1, y: 0 }}
+                          style={[
+                            styles.cardProgressBarFill,
+                            {
+                              width: `${
+                                playbackDuration > 0
+                                  ? Math.min(100, Math.max(0, (playbackPosition / playbackDuration) * 100))
+                                  : 0
+                              }%`,
+                            },
+                          ]}
+                        />
+                      </View>
+                      <View style={styles.cardTimeRow}>
+                        <Text style={styles.cardTimeElapsed}>
+                          {formatTime ? formatTime(playbackPosition) : '0:00'}
+                        </Text>
+                        <Text style={styles.cardTimeRemaining}>
+                          {playbackDuration > playbackPosition
+                            ? `-${formatTime ? formatTime(playbackDuration - playbackPosition) : '0:00'}`
+                            : formatTime ? formatTime(playbackDuration || 0) : '0:00'}
+                        </Text>
+                      </View>
+                    </View>
+                  )}
+
                   {/* Primary Action Buttons (Single Unified Download) */}
                   <View style={styles.actionsGrid}>
                     {/* Play / Pause / Resume Toggle Button */}
@@ -1052,6 +1101,91 @@ export const YouTubeStreamModal = () => {
               </View>
             )}
           </ScrollView>
+
+          {/* Sticky Bottom Live Preview Bar (Always visible inside Streamer with Elapsed / Remaining Time) */}
+          {currentTrack && (
+            <View style={styles.stickyBottomBar}>
+              <View style={styles.stickyProgressBg}>
+                <LinearGradient
+                  colors={['#8B5CF6', '#38BDF8']}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 0 }}
+                  style={[
+                    styles.stickyProgressFill,
+                    {
+                      width: `${
+                        playbackDuration > 0
+                          ? Math.min(100, Math.max(0, (playbackPosition / playbackDuration) * 100))
+                          : 0
+                      }%`,
+                    },
+                  ]}
+                />
+              </View>
+
+              <View style={styles.stickyContentRow}>
+                <Image
+                  source={
+                    typeof currentTrack.image === 'string'
+                      ? { uri: currentTrack.image }
+                      : currentTrack.image?.uri
+                      ? { uri: currentTrack.image.uri }
+                      : currentTrack.image
+                  }
+                  style={styles.stickyThumb}
+                  resizeMode="cover"
+                />
+
+                <View style={styles.stickyMeta}>
+                  <Text numberOfLines={1} style={styles.stickyTitle}>
+                    {currentTrack.name}
+                  </Text>
+                  <View style={styles.stickyTimeRow}>
+                    <Text numberOfLines={1} style={styles.stickyArtist}>
+                      {currentTrack.artist || currentTrack.album || 'Pulse Stream'}
+                    </Text>
+                    <View style={styles.stickyTimePill}>
+                      <Text style={styles.stickyTimeElapsed}>
+                        {formatTime ? formatTime(playbackPosition) : '0:00'}
+                      </Text>
+                      <Text style={styles.stickyTimeDivider}>/</Text>
+                      <Text style={styles.stickyTimeRemaining}>
+                        {playbackDuration > playbackPosition
+                          ? `-${formatTime ? formatTime(playbackDuration - playbackPosition) : '0:00'}`
+                          : formatTime ? formatTime(playbackDuration || 0) : '0:00'}
+                      </Text>
+                    </View>
+                  </View>
+                </View>
+
+                {/* Quick Play/Pause Control */}
+                <TouchableOpacity
+                  onPress={togglePlayPause}
+                  style={[styles.stickyPlayBtn, isPlaying && styles.stickyPlayBtnActive]}
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                >
+                  <Ionicons
+                    name={isPlaying ? 'pause' : 'play'}
+                    size={16}
+                    color={isPlaying ? '#FFFFFF' : '#090A0F'}
+                    style={{ marginLeft: isPlaying ? 0 : 2 }}
+                  />
+                </TouchableOpacity>
+
+                {/* Expand Full Player */}
+                <TouchableOpacity
+                  onPress={() => {
+                    setIsYouTubeModalOpen(false);
+                    if (setIsFullPlayerOpen) setIsFullPlayerOpen(true);
+                  }}
+                  style={styles.stickyExpandBtn}
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                >
+                  <Ionicons name="chevron-up" size={18} color="#C084FC" />
+                </TouchableOpacity>
+              </View>
+            </View>
+          )}
         </View>
       </KeyboardAvoidingView>
     </Modal>
@@ -1716,5 +1850,135 @@ const styles = StyleSheet.create({
   },
   historyPlayBtnActive: {
     backgroundColor: '#8B5CF6',
+  },
+  cardProgressWrap: {
+    marginTop: 12,
+    marginBottom: 2,
+  },
+  cardProgressBarBg: {
+    height: 4,
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    borderRadius: 2,
+    overflow: 'hidden',
+    width: '100%',
+  },
+  cardProgressBarFill: {
+    height: '100%',
+    borderRadius: 2,
+  },
+  cardTimeRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginTop: 4,
+  },
+  cardTimeElapsed: {
+    color: '#38BDF8',
+    fontSize: 10,
+    fontWeight: '800',
+  },
+  cardTimeRemaining: {
+    color: '#C084FC',
+    fontSize: 10,
+    fontWeight: '800',
+  },
+  stickyBottomBar: {
+    backgroundColor: '#0E1224',
+    borderTopWidth: 1,
+    borderColor: 'rgba(139, 92, 246, 0.3)',
+    shadowColor: '#8B5CF6',
+    shadowOffset: { width: 0, height: -4 },
+    shadowOpacity: 0.35,
+    shadowRadius: 10,
+    elevation: 12,
+  },
+  stickyProgressBg: {
+    height: 3,
+    backgroundColor: 'rgba(255, 255, 255, 0.06)',
+    width: '100%',
+  },
+  stickyProgressFill: {
+    height: '100%',
+  },
+  stickyContentRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    gap: 10,
+  },
+  stickyThumb: {
+    width: 42,
+    height: 42,
+    borderRadius: 10,
+    backgroundColor: '#090B14',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.1)',
+  },
+  stickyMeta: {
+    flex: 1,
+  },
+  stickyTitle: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '800',
+    marginBottom: 2,
+  },
+  stickyTimeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  stickyArtist: {
+    color: '#94A3B8',
+    fontSize: 11,
+    fontWeight: '500',
+    flexShrink: 1,
+    maxWidth: '50%',
+  },
+  stickyTimePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+    backgroundColor: 'rgba(56, 189, 248, 0.12)',
+    paddingHorizontal: 6,
+    paddingVertical: 1.5,
+    borderRadius: 5,
+    borderWidth: 1,
+    borderColor: 'rgba(56, 189, 248, 0.22)',
+  },
+  stickyTimeElapsed: {
+    color: '#38BDF8',
+    fontSize: 10,
+    fontWeight: '800',
+  },
+  stickyTimeDivider: {
+    color: 'rgba(255, 255, 255, 0.35)',
+    fontSize: 9,
+    fontWeight: '600',
+  },
+  stickyTimeRemaining: {
+    color: '#C084FC',
+    fontSize: 10,
+    fontWeight: '800',
+  },
+  stickyPlayBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: '#FFFFFF',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  stickyPlayBtnActive: {
+    backgroundColor: '#8B5CF6',
+  },
+  stickyExpandBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: 'rgba(255, 255, 255, 0.06)',
+    justifyContent: 'center',
+    alignItems: 'center',
   },
 });
