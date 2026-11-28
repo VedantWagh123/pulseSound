@@ -115,6 +115,29 @@ export const resolveYouTube = async (req, res) => {
             const thumbs = info.videoDetails.thumbnails || [];
             const image = thumbs[thumbs.length - 1]?.url || `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
 
+            // Smart Media Type Detection (Song vs Movie vs Shorts)
+            const category = String(info.videoDetails.category || '').toLowerCase();
+            const isShort = lengthSec <= 65 || target.includes('/shorts/');
+            const isLongMovieOrPodcast = lengthSec > 1800; // > 30 minutes
+            const isMusicCategory = category.includes('music') || info.videoDetails.categoryId === '10';
+
+            let mediaType = 'song';
+            let typeNotice = '🎵 High-Quality Music Stream';
+
+            if (isShort) {
+                mediaType = 'short';
+                typeNotice = '⚡ YouTube Shorts Audio';
+            } else if (isLongMovieOrPodcast && !isMusicCategory) {
+                mediaType = 'movie';
+                typeNotice = '🎬 Long Video / Movie Audio Mode';
+            } else if (isMusicCategory) {
+                mediaType = 'song';
+                typeNotice = '🎵 High-Quality Music Stream';
+            } else {
+                mediaType = 'video';
+                typeNotice = '▶ Audio Stream';
+            }
+
             details = {
                 title: info.videoDetails.title || "YouTube Track",
                 artist: info.videoDetails.author?.name || "YouTube Artist",
@@ -122,6 +145,10 @@ export const resolveYouTube = async (req, res) => {
                 durationMillis: lengthSec * 1000,
                 image,
                 bitrate: format.audioBitrate ? format.audioBitrate * 1000 : 128000,
+                mediaType,
+                typeNotice,
+                isMovie: isLongMovieOrPodcast && !isMusicCategory,
+                isShort,
             };
 
             // Save to memory cache
@@ -166,6 +193,10 @@ export const resolveYouTube = async (req, res) => {
             youtubeVideoId: videoId,
             isYoutubeSong: true,
             isStreamingTrack: true, // Marked so player and filters know this is an active live stream!
+            mediaType: details.mediaType || 'song',
+            typeNotice: details.typeNotice || '🎵 Music Track',
+            isMovie: details.isMovie || false,
+            isShort: details.isShort || false,
             isBackend: false,
         };
 

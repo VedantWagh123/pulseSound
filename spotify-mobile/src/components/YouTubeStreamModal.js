@@ -52,6 +52,7 @@ export const YouTubeStreamModal = () => {
     showInAppToast,
     setActiveQueue,
     appendToActiveQueue,
+    addYouTubeToQueue,
     playbackPosition,
     playbackDuration,
     formatTime,
@@ -259,7 +260,10 @@ export const YouTubeStreamModal = () => {
 
       // Instant Auto-Play without lag or pausing
       if (autoPlay) {
-        playTrack(result.song);
+        playTrack(result.song, {
+          queue: [result.song],
+          queueSource: 'youtube-sequence',
+        });
         if (showInAppToast) {
           showInAppToast(`Now Playing: ${result.song.name} 🎶`, 'success');
         }
@@ -306,16 +310,11 @@ export const YouTubeStreamModal = () => {
       setStreamQueue(updatedQueue);
       saveStreamQueue(updatedQueue);
 
-      // If nothing is playing or queue was empty, start auto-playing immediately in sequence
-      if (!currentTrack || !isPlaying || streamQueue.length === 0) {
-        playTrack(newlyResolved[0], {
-          queue: updatedQueue,
-          queueSource: 'youtube-sequence',
-        });
-      } else {
-        if (appendToActiveQueue) {
-          appendToActiveQueue(newlyResolved);
-        }
+      // Strictly append to player queue sequence: ensures song plays in exact sequence order
+      if (addYouTubeToQueue) {
+        addYouTubeToQueue(newlyResolved);
+      } else if (appendToActiveQueue) {
+        appendToActiveQueue(newlyResolved);
       }
 
       if (showInAppToast) {

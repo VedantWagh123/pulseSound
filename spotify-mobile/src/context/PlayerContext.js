@@ -1124,6 +1124,37 @@ export const PlayerProvider = ({ children }) => {
       return updated;
     });
   };
+
+  // Strictly ordered YouTube Queue Sequence management: guarantees songs play in exact sequence
+  const addYouTubeToQueue = (newSongs) => {
+    const list = (Array.isArray(newSongs) ? newSongs : [newSongs]).filter(Boolean).filter((s) => !isMockOrLegacySong(s));
+    if (list.length === 0) return;
+    activeQueueSourceRef.current = 'youtube-sequence';
+    setActiveQueue((prev) => {
+      const currentList = Array.isArray(prev) ? prev.filter((s) => !isMockOrLegacySong(s)) : [];
+      const current = currentTrackRef.current;
+
+      let baseList = [...currentList];
+      // Ensure currently playing track is in the queue at index 0 so sequence order is strictly maintained
+      if (current && !baseList.some((s) => String(s._id || s.id) === String(current._id || current.id))) {
+        baseList = [current, ...baseList];
+      }
+
+      list.forEach((song) => {
+        const songId = String(song._id || song.id);
+        if (!baseList.some((s) => String(s._id || s.id) === songId)) {
+          baseList.push(song);
+        }
+      });
+
+      activeQueueRef.current = baseList;
+      return baseList;
+    });
+
+    if (!currentTrackRef.current) {
+      playTrack(list[0], { queue: list, queueSource: 'youtube-sequence' });
+    }
+  };
   const normalizeVolumeRef = useRef(normalizeVolume);
   normalizeVolumeRef.current = normalizeVolume;
   const crossfadeEnabledRef = useRef(crossfadeEnabled);
@@ -2867,13 +2898,17 @@ export const PlayerProvider = ({ children }) => {
           );
           const res = await resolveYouTubeTrack(url);
           if (res && res.success && res.song) {
-            playTrack(res.song);
+            activeQueueSourceRef.current = 'youtube-sequence';
+            playTrack(res.song, {
+              queue: [res.song],
+              queueSource: 'youtube-sequence',
+            });
             updateOverlayTrack(
               res.song,
               true,
               0,
               parseDurationToMillis(res.song.duration),
-              Array.isArray(activeQueue) ? activeQueue.length : 0
+              0
             );
           } else {
             updateOverlayTrack(
@@ -2881,7 +2916,7 @@ export const PlayerProvider = ({ children }) => {
               false,
               0,
               0,
-              Array.isArray(activeQueue) ? activeQueue.length : 0
+              0
             );
           }
         } catch (err) {
@@ -2892,21 +2927,17 @@ export const PlayerProvider = ({ children }) => {
         try {
           const res = await resolveYouTubeTrack(url);
           if (res && res.success && res.song) {
-            if (typeof appendToActiveQueue === 'function') {
-              appendToActiveQueue(res.song);
-            }
-            if (!isPlaying && !currentTrack) {
-              playTrack(res.song);
-            }
+            addYouTubeToQueue(res.song);
+            const count = Math.max(0, (activeQueueRef.current || []).length - 1);
             updateOverlayTrack(
-              currentTrack || res.song,
-              isPlaying,
+              currentTrackRef.current || res.song,
+              isPlayingRef.current || isPlaying,
               playbackPosition,
               playbackDuration,
-              (Array.isArray(activeQueue) ? activeQueue.length : 0) + 1
+              count
             );
             if (showInAppToast) {
-              showInAppToast(`Added to sequence: ${res.song.name}`, 'success');
+              showInAppToast(`Added to sequence: ${res.song.name} (#${count})`, 'success');
             }
           }
         } catch (err) {
@@ -2915,6 +2946,9 @@ export const PlayerProvider = ({ children }) => {
       },
       onPlayPauseToggle: () => {
         togglePlayPause();
+      },
+      onNextTrack: () => {
+        nextTrack();
       },
     });
     return () => unsub();
@@ -3135,6 +3169,7 @@ export const PlayerProvider = ({ children }) => {
         activeQueue,
         setActiveQueue,
         appendToActiveQueue,
+        addYouTubeToQueue,
         togglePlayPause,
         dismissCurrentTrack,
         setCurrentTrack,

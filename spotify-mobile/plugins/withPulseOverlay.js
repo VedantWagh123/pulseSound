@@ -129,6 +129,18 @@ const withPulseOverlayNativeFiles = (config) => {
             console.log(`[withPulseOverlay] Copied ${file} to Android project`);
           }
         });
+
+        // Copy high-aesthetic anime character bubble icon to Android res/drawable
+        const resDrawableDir = path.join(projectRoot, 'android', 'app', 'src', 'main', 'res', 'drawable');
+        if (!fs.existsSync(resDrawableDir)) {
+          fs.mkdirSync(resDrawableDir, { recursive: true });
+        }
+        const bubbleIconSrc = path.join(templatesDir, 'pulse_bubble_icon.png');
+        const bubbleIconDest = path.join(resDrawableDir, 'pulse_bubble_icon.png');
+        if (fs.existsSync(bubbleIconSrc)) {
+          fs.copyFileSync(bubbleIconSrc, bubbleIconDest);
+          console.log('[withPulseOverlay] Copied pulse_bubble_icon.png to Android res/drawable');
+        }
       }
 
       // Generate network_security_config.xml to permanently allow cleartext HTTP communication on all devices

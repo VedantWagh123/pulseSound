@@ -70,6 +70,8 @@ class PulseFloatingOverlayService : Service() {
     private var bubblePulseAnimator: ObjectAnimator? = null
     private var bubbleIconView: ImageView? = null
     private var bubbleBg: GradientDrawable? = null
+    private var nextTrackBtn: TextView? = null
+    private var clearBtn: TextView? = null
 
     // Dimensions & State
     private var screenWidth = 0
@@ -288,33 +290,42 @@ class PulseFloatingOverlayService : Service() {
         bubbleContainer = FrameLayout(this).apply {
             val params = FrameLayout.LayoutParams(bubbleSize, bubbleSize)
             layoutParams = params
-            alpha = 0.90f
-            elevation = (16 * density)
+            alpha = 0.92f
+            elevation = (18 * density)
 
             bubbleBg = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                colors = intArrayOf(
-                    Color.parseColor("#17182B"),
-                    Color.parseColor("#090A14")
-                )
-                gradientType = GradientDrawable.RADIAL_GRADIENT
-                gradientRadius = bubbleSize * 0.85f
-                setStroke((2.5f * density).toInt(), Color.parseColor("#9333EA"))
+                setColor(Color.parseColor("#090A14"))
+                setStroke((2.8f * density).toInt(), Color.parseColor("#8B5CF6"))
             }
             background = bubbleBg
 
-            // Inner Music Play Icon
+            // Aesthetic Anime Character Play Icon Image
             bubbleIconView = ImageView(context).apply {
-                setImageResource(android.R.drawable.ic_media_play)
-                setColorFilter(Color.parseColor("#C084FC"))
-                val pad = (16 * density).toInt()
-                setPadding(pad, pad, pad, pad)
+                val resId = resources.getIdentifier("pulse_bubble_icon", "drawable", packageName)
+                if (resId != 0) {
+                    setImageResource(resId)
+                } else {
+                    setImageResource(android.R.drawable.ic_media_play)
+                    setColorFilter(Color.parseColor("#C084FC"))
+                }
+                scaleType = ImageView.ScaleType.CENTER_CROP
                 layoutParams = FrameLayout.LayoutParams(
                     FrameLayout.LayoutParams.MATCH_PARENT,
                     FrameLayout.LayoutParams.MATCH_PARENT,
                     Gravity.CENTER
                 )
             }
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                clipToOutline = true
+                outlineProvider = object : android.view.ViewOutlineProvider() {
+                    override fun getOutline(view: View?, outline: android.graphics.Outline?) {
+                        outline?.setOval(0, 0, view?.width ?: 0, view?.height ?: 0)
+                    }
+                }
+            }
+
             addView(bubbleIconView)
         }
 
@@ -491,8 +502,33 @@ class PulseFloatingOverlayService : Service() {
             background = null
             setPadding((6 * density).toInt(), (8 * density).toInt(), (6 * density).toInt(), (8 * density).toInt())
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            addTextChangedListener(object : android.text.TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                    clearBtn?.visibility = if (!s.isNullOrEmpty()) View.VISIBLE else View.GONE
+                }
+                override fun afterTextChanged(s: android.text.Editable?) {}
+            })
         }
         inputContainer.addView(urlEditText)
+
+        clearBtn = TextView(this).apply {
+            text = "✕"
+            setTextColor(Color.parseColor("#94A3B8"))
+            textSize = 13f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            val pX = (8 * density).toInt()
+            val pY = (6 * density).toInt()
+            setPadding(pX, pY, pX, pY)
+            visibility = View.GONE
+            setOnClickListener {
+                urlEditText?.setText("")
+                visibility = View.GONE
+                showStatus("Link cleared", Color.parseColor("#94A3B8"))
+            }
+        }
+        inputContainer.addView(clearBtn)
 
         val pasteBtn = TextView(this).apply {
             text = "📋 Paste"
@@ -679,6 +715,28 @@ class PulseFloatingOverlayService : Service() {
         }
         metaRow.addView(playPauseBtn)
 
+        nextTrackBtn = TextView(this).apply {
+            text = "⏭"
+            setTextColor(Color.WHITE)
+            textSize = 14f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            val btnSize = (34 * density).toInt()
+            layoutParams = LinearLayout.LayoutParams(btnSize, btnSize).apply {
+                marginStart = (6 * density).toInt()
+            }
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.parseColor("#262942"))
+            }
+            visibility = if (isQueueMode || localQueueCount > 0) View.VISIBLE else View.GONE
+            setOnClickListener {
+                PulseOverlayModule.instance?.sendNextTrack()
+                showStatus("Skipping to next in sequence... ⏭", Color.parseColor("#38BDF8"))
+            }
+        }
+        metaRow.addView(nextTrackBtn)
+
         nowPlayingCard.addView(metaRow)
 
         // Row B: Live Time Elapsed & Duration (mm:ss / mm:ss) + Queue Badge
@@ -757,6 +815,7 @@ class PulseFloatingOverlayService : Service() {
 
     private fun selectMode(queueMode: Boolean) {
         isQueueMode = queueMode
+        nextTrackBtn?.visibility = if (queueMode || localQueueCount > 0) View.VISIBLE else View.GONE
         if (queueMode) {
             queueTabBtn?.apply {
                 setTextColor(Color.WHITE)
@@ -1099,15 +1158,21 @@ class PulseFloatingOverlayService : Service() {
             if (isPlaying) Color.parseColor("#10B981") else Color.parseColor("#8B5CF6")
         )
 
-        // Sync bubble circle state
+        // Sync bubble circle state: preserve cute anime character artwork, pulse glowing border!
+        val resId = resources.getIdentifier("pulse_bubble_icon", "drawable", packageName)
+        if (resId == 0) {
+            if (isPlaying) {
+                bubbleIconView?.setImageResource(android.R.drawable.ic_media_pause)
+                bubbleIconView?.setColorFilter(Color.parseColor("#10B981"))
+            } else {
+                bubbleIconView?.setImageResource(android.R.drawable.ic_media_play)
+                bubbleIconView?.setColorFilter(Color.parseColor("#C084FC"))
+            }
+        }
         if (isPlaying) {
-            bubbleIconView?.setImageResource(android.R.drawable.ic_media_pause)
-            bubbleIconView?.setColorFilter(Color.parseColor("#10B981"))
-            bubbleBg?.setStroke((3f * density).toInt(), Color.parseColor("#10B981"))
+            bubbleBg?.setStroke((3.2f * density).toInt(), Color.parseColor("#10B981"))
         } else {
-            bubbleIconView?.setImageResource(android.R.drawable.ic_media_play)
-            bubbleIconView?.setColorFilter(Color.parseColor("#C084FC"))
-            bubbleBg?.setStroke((2.5f * density).toInt(), Color.parseColor("#9333EA"))
+            bubbleBg?.setStroke((2.8f * density).toInt(), Color.parseColor("#8B5CF6"))
         }
 
         if (positionSec >= 0) {
@@ -1124,6 +1189,7 @@ class PulseFloatingOverlayService : Service() {
                 text = "Queue: $queueCount"
                 visibility = if (queueCount > 0) View.VISIBLE else View.GONE
             }
+            nextTrackBtn?.visibility = if (isQueueMode || queueCount > 0) View.VISIBLE else View.GONE
         }
 
         if (isPlaying) {

@@ -189,9 +189,9 @@ export const updateOverlayTrack = (
 
 /**
  * Initialize event bridge listeners for floating window actions
- * @param {Object} handlers - { onStreamUrl: (url) => void, onAddToQueue: (url) => void, onPlayPauseToggle: () => void }
+ * @param {Object} handlers - { onStreamUrl: (url) => void, onAddToQueue: (url) => void, onPlayPauseToggle: () => void, onNextTrack: () => void }
  */
-export const initOverlayBridge = ({ onStreamUrl, onAddToQueue, onPlayPauseToggle }) => {
+export const initOverlayBridge = ({ onStreamUrl, onAddToQueue, onPlayPauseToggle, onNextTrack }) => {
   if (Platform.OS !== 'android') return () => {};
 
   const subs = [];
@@ -216,17 +216,25 @@ export const initOverlayBridge = ({ onStreamUrl, onAddToQueue, onPlayPauseToggle
     }
   };
 
+  const handleNext = () => {
+    if (onNextTrack) {
+      onNextTrack();
+    }
+  };
+
   try {
     // 1. Direct DeviceEventEmitter (guaranteed receipt from RCTDeviceEventEmitter)
     subs.push(DeviceEventEmitter.addListener('onFloatingStreamUrl', handleUrl));
     subs.push(DeviceEventEmitter.addListener('onFloatingAddToQueue', handleQueue));
     subs.push(DeviceEventEmitter.addListener('onFloatingPlayPauseToggle', handleToggle));
+    subs.push(DeviceEventEmitter.addListener('onFloatingNextTrack', handleNext));
 
     // 2. Fallback listener via NativeEventEmitter if initialized
     if (overlayEventEmitter) {
       subs.push(overlayEventEmitter.addListener('onFloatingStreamUrl', handleUrl));
       subs.push(overlayEventEmitter.addListener('onFloatingAddToQueue', handleQueue));
       subs.push(overlayEventEmitter.addListener('onFloatingPlayPauseToggle', handleToggle));
+      subs.push(overlayEventEmitter.addListener('onFloatingNextTrack', handleNext));
     }
   } catch (err) {
     console.warn('[OverlayManager] Error setting up listeners:', err);

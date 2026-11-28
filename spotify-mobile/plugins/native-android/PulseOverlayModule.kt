@@ -169,6 +169,17 @@ class PulseOverlayModule(private val reactContext: ReactApplicationContext) :
         }
     }
 
+    fun sendNextTrack() {
+        try {
+            val params = Arguments.createMap()
+            reactContext
+                .getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
+                .emit("onFloatingNextTrack", params)
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
     // Required by React Native NativeEventEmitter
     @ReactMethod
     fun addListener(type: String?) {}
