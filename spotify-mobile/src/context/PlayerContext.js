@@ -2162,7 +2162,9 @@ export const PlayerProvider = ({ children }) => {
     // Playing them directly on mobile triggers HTTP 403 Forbidden and silent/stopped playback.
     if (isYt && ytVideoId) {
       let proxy = track?.proxyStreamUrl || (typeof streamUrl === 'string' && streamUrl.includes('/api/youtube/stream') ? streamUrl : null);
-      if (!proxy || proxy.includes('googlevideo.com') || (proxy.includes('localhost') && Platform.OS === 'android')) {
+      const isDev = typeof __DEV__ !== 'undefined' ? Boolean(__DEV__) : false;
+      const isStaleLocal = !isDev && proxy && (proxy.includes('10.92.55.4') || proxy.includes('localhost') || proxy.includes('10.0.2.2'));
+      if (!proxy || proxy.includes('googlevideo.com') || (proxy.includes('localhost') && Platform.OS === 'android') || isStaleLocal) {
         proxy = getYouTubeProxyStreamUrl(ytVideoId);
       }
       if (proxy) {

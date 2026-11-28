@@ -11,9 +11,11 @@ const streamCache = new Map();
 
 // Helper to fetch YouTube video info safely and quickly across cloud environments like Render
 export const fetchYouTubeInfo = async (videoId) => {
-    // 1. Fast Primary Ytdl
+    const cookie = process.env.YOUTUBE_COOKIE || undefined;
+
+    // 1. Fast Primary Ytdl (Standard InnerTube clients)
     try {
-        const ytdl = new Ytdl({ timeoutMs: 9000 });
+        const ytdl = new Ytdl({ timeoutMs: 9000, cookie });
         const info = await ytdl.getInfo(videoId);
         if (info && Array.isArray(info.formats) && info.formats.length > 0) {
             return info;
@@ -22,22 +24,23 @@ export const fetchYouTubeInfo = async (videoId) => {
         console.warn(`[YouTube Resolver] Fast ytdl note for ${videoId}:`, err.message);
     }
 
-    // 2. Fallback with WebEmbedded client
+    // 2. Fallback with WebMusic / Tv / Mweb clients (higher resilience against datacenter IP restrictions)
     try {
-        const ytdlWeb = new Ytdl({
-            clients: [Client.WebEmbedded],
-            timeoutMs: 10000,
+        const ytdlFallback = new Ytdl({
+            clients: [Client.WebMusic, Client.Tv, Client.Mweb],
+            timeoutMs: 12000,
+            cookie,
         });
-        const info = await ytdlWeb.getInfo(videoId);
+        const info = await ytdlFallback.getInfo(videoId);
         if (info && Array.isArray(info.formats) && info.formats.length > 0) {
             return info;
         }
     } catch (fallbackErr) {
-        console.warn(`[YouTube Resolver] WebEmbedded fallback note for ${videoId}:`, fallbackErr.message);
+        console.warn(`[YouTube Resolver] Secondary fallback note for ${videoId}:`, fallbackErr.message);
     }
 
-    // 3. Ultimate fallback
-    const ytdlFinal = new Ytdl({ timeoutMs: 12000 });
+    // 3. Ultimate standard fallback
+    const ytdlFinal = new Ytdl({ timeoutMs: 15000, cookie });
     return await ytdlFinal.getInfo(videoId);
 };
 
@@ -190,6 +193,12 @@ export const proxyStream = async (req, res) => {
             return res.status(400).send("videoId required");
         }
 
+        // Set Cross-Origin & Seeking Headers so mobile player (ExoPlayer) never encounters CORS issues
+        res.setHeader('Access-Control-Allow-Origin', '*');
+        res.setHeader('Access-Control-Allow-Headers', 'Range');
+        res.setHeader('Access-Control-Expose-Headers', 'Content-Range, Content-Length, Accept-Ranges');
+        res.setHeader('Accept-Ranges', 'bytes');
+
         let streamUrl = null;
         const cached = streamCache.get(videoId);
         if (cached && (Date.now() - cached.timestamp < 60 * 60 * 1000)) {
@@ -216,42 +225,62 @@ export const proxyStream = async (req, res) => {
             streamUrl = await getFreshFormat();
         }
 
-        if (!streamUrl) {
-            return res.status(404).send("Stream not found");
-        }
-
         const headers = {};
         if (req.headers.range) {
             headers.range = req.headers.range;
         }
 
-        let upstream = await fetch(streamUrl, { headers });
-
-        // If upstream expired (403 Forbidden), evict cache and retry once with fresh stream
-        if (upstream.status === 403 || !upstream.ok) {
-            console.log(`[ProxyStream] Stream expired/rejected (HTTP ${upstream.status}) for ${videoId}, re-fetching fresh format...`);
-            streamCache.delete(videoId);
-            streamUrl = await getFreshFormat();
-            if (streamUrl) {
+        let upstream = null;
+        if (streamUrl) {
+            try {
                 upstream = await fetch(streamUrl, { headers });
+            } catch (_) {}
+        }
+
+        // If upstream expired (403 Forbidden) or rejected, evict cache and retry once with fresh stream
+        if (!upstream || upstream.status === 403 || !upstream.ok) {
+            console.log(`[ProxyStream] Stream rejected (HTTP ${upstream?.status}) for ${videoId}, re-fetching fresh format...`);
+            streamCache.delete(videoId);
+            try {
+                streamUrl = await getFreshFormat();
+                if (streamUrl) {
+                    upstream = await fetch(streamUrl, { headers });
+                }
+            } catch (_) {}
+        }
+
+        // PRIMARY SUCCESS PATH: Pipe fast HTTP 206 Partial Content / 200 CDN stream
+        if (upstream && upstream.ok && upstream.body) {
+            res.status(upstream.status);
+            for (const [key, val] of upstream.headers.entries()) {
+                if (['content-range', 'content-length', 'content-type', 'accept-ranges'].includes(key.toLowerCase())) {
+                    res.setHeader(key, val);
+                }
             }
+
+            const bodyStream = Readable.fromWeb(upstream.body);
+            req.on('close', () => {
+                try { bodyStream.destroy(); } catch (_) {}
+            });
+            return bodyStream.pipe(res);
         }
 
-        if (!upstream || !upstream.ok) {
-            return res.status(upstream?.status || 500).send("Upstream audio stream unavailable");
-        }
-
-        res.status(upstream.status);
-        for (const [key, val] of upstream.headers.entries()) {
-            if (['content-range', 'content-length', 'content-type', 'accept-ranges'].includes(key.toLowerCase())) {
-                res.setHeader(key, val);
-            }
-        }
-
-        if (upstream.body) {
-            Readable.fromWeb(upstream.body).pipe(res);
-        } else {
-            res.end();
+        // SECONDARY ULTIMATE FALLBACK: If direct CDN link blocked, stream directly through ytdl.download
+        console.log(`[ProxyStream] CDN stream unavailable for ${videoId}, activating ytdl.download pipeline...`);
+        try {
+            const ytdl = new Ytdl({ timeoutMs: 15000, cookie: process.env.YOUTUBE_COOKIE || undefined });
+            const dlStream = ytdl.download(videoId, {
+                filter: (f) => f.hasAudio && !f.hasVideo,
+            });
+            res.setHeader('Content-Type', 'audio/mpeg');
+            res.setHeader('Accept-Ranges', 'bytes');
+            req.on('close', () => {
+                try { dlStream.destroy(); } catch (_) {}
+            });
+            return dlStream.pipe(res);
+        } catch (dlErr) {
+            console.error(`[ProxyStream] All streaming options exhausted for ${videoId}:`, dlErr.message);
+            return res.status(500).send("Upstream audio stream unavailable: " + dlErr.message);
         }
     } catch (error) {
         console.error("YouTube Proxy Stream Error:", error.message);
@@ -296,29 +325,40 @@ export const downloadYouTube = async (req, res) => {
             }
         }
 
-        if (!streamUrl) {
-            return res.status(404).send("Audio stream not found");
-        }
-
         const safeFilename = title.replace(/[^\w\s.-]/gi, '').trim().replace(/\s+/g, '_') || 'YouTube_Song';
         res.setHeader('Content-Disposition', `attachment; filename="${safeFilename}.mp3"`);
         res.setHeader('Content-Type', 'audio/mpeg');
 
-        const upstream = await fetch(streamUrl);
-        if (!upstream.ok) {
-            return res.status(upstream.status).send("Failed to stream upstream audio");
+        let upstream = null;
+        if (streamUrl) {
+            try {
+                upstream = await fetch(streamUrl);
+            } catch (_) {}
         }
 
-        const contentLength = upstream.headers.get('content-length');
-        if (contentLength) {
-            res.setHeader('Content-Length', contentLength);
+        // If direct stream succeeds, stream from CDN
+        if (upstream && upstream.ok && upstream.body) {
+            const contentLength = upstream.headers.get('content-length');
+            if (contentLength) {
+                res.setHeader('Content-Length', contentLength);
+            }
+            const bodyStream = Readable.fromWeb(upstream.body);
+            req.on('close', () => {
+                try { bodyStream.destroy(); } catch (_) {}
+            });
+            return bodyStream.pipe(res);
         }
 
-        if (upstream.body) {
-            Readable.fromWeb(upstream.body).pipe(res);
-        } else {
-            res.end();
-        }
+        // Fallback: Stream directly using ytdl.download
+        console.log(`[DownloadYouTube] CDN stream failed, falling back to ytdl.download for ${videoId}...`);
+        const ytdl = new Ytdl({ timeoutMs: 15000, cookie: process.env.YOUTUBE_COOKIE || undefined });
+        const dlStream = ytdl.download(videoId, {
+            filter: (f) => f.hasAudio && !f.hasVideo,
+        });
+        req.on('close', () => {
+            try { dlStream.destroy(); } catch (_) {}
+        });
+        return dlStream.pipe(res);
     } catch (error) {
         console.error("YouTube Download Error:", error.message);
         if (!res.headersSent) {

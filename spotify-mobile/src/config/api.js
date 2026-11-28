@@ -19,24 +19,38 @@ const getHostFromExpo = () => {
 export const getCandidateHosts = () => {
   const expoHost = getHostFromExpo();
   const list = [];
+  const isDev = typeof __DEV__ !== 'undefined' ? Boolean(__DEV__) : false;
 
-  // 1. Host where Expo bundle was loaded from (exact developer machine IP)
-  if (expoHost) {
-    list.push(`http://${expoHost}:4000`);
+  if (isDev) {
+    // 1. Host where Expo bundle was loaded from (exact developer machine IP)
+    if (expoHost) {
+      list.push(`http://${expoHost}:4000`);
+    }
+
+    // 2. Active Metro LAN IP (Development Machine Wi-Fi)
+    list.push('http://10.92.55.4:4000');
+
+    // 3. Android Emulator loopback
+    if (Platform.OS === 'android') {
+      list.push('http://10.0.2.2:4000');
+    }
+
+    // 4. Primary Cloud Production Server (Render)
+    list.push('https://pulsesound.onrender.com');
+  } else {
+    // STANDALONE APK / PRODUCTION BUILD (EAS / Release APK):
+    // Prioritize Cloud Production Server so the APK functions reliably anywhere on mobile data / external Wi-Fi
+    list.push('https://pulsesound.onrender.com');
+    if (expoHost) {
+      list.push(`http://${expoHost}:4000`);
+    }
+    list.push('http://10.92.55.4:4000');
+    if (Platform.OS === 'android') {
+      list.push('http://10.0.2.2:4000');
+    }
   }
 
-  // 2. Active Metro LAN IP (Development Machine Wi-Fi)
-  list.push('http://10.92.55.4:4000');
-
-  // 3. Primary Cloud Production Server (Render)
-  list.push('https://pulsesound.onrender.com');
-
-  // 4. Android Emulator loopback
-  if (Platform.OS === 'android') {
-    list.push('http://10.0.2.2:4000');
-  }
-
-  // 5. Localhost ONLY for Web / Simulator / Desktop - NEVER for physical Android (avoids java.net.ConnectException)
+  // Localhost ONLY for Web / Simulator / Desktop - NEVER for physical Android (avoids java.net.ConnectException)
   if (Platform.OS !== 'android') {
     list.push('http://localhost:4000');
   }
@@ -45,6 +59,26 @@ export const getCandidateHosts = () => {
 };
 
 let cachedWorkingHost = null;
+
+// Immediately restore last working host from AsyncStorage
+try {
+  AsyncStorage.getItem('@pulse_cached_working_host')
+    .then((saved) => {
+      if (saved && typeof saved === 'string' && saved.startsWith('http')) {
+        cachedWorkingHost = saved;
+      }
+    })
+    .catch(() => {});
+} catch (_) {}
+
+export const setWorkingHost = (host) => {
+  if (host && typeof host === 'string') {
+    cachedWorkingHost = host;
+    try {
+      AsyncStorage.setItem('@pulse_cached_working_host', host).catch(() => {});
+    } catch (_) {}
+  }
+};
 
 // ─── Render Cold-Start Killer ────────────────────────────────────────────────
 // App launch hote hi Render backend ko ping karo — free tier 15min baad sleep
@@ -127,7 +161,9 @@ export const fetchYouTubeOEmbed = async (urlOrId) => {
 
 // Resilient backend streaming proxy URL for YouTube tracks (bypasses Google's 403 IP locks)
 export const getYouTubeProxyStreamUrl = (videoId) => {
-  const host = cachedWorkingHost || 'http://10.92.55.4:4000';
+  const isDev = typeof __DEV__ !== 'undefined' ? Boolean(__DEV__) : false;
+  const defaultHost = isDev ? 'http://10.92.55.4:4000' : 'https://pulsesound.onrender.com';
+  const host = cachedWorkingHost || defaultHost;
   return `${host}/api/youtube/stream/${videoId}`;
 };
 
@@ -392,7 +428,7 @@ export const fetchLiveBackendData = async () => {
         }
 
         if (albumsJson && albumsJson.success) {
-          cachedWorkingHost = host;
+          setWorkingHost(host);
 
           let backendSongs = [];
           if (songsJson && songsJson.success && Array.isArray(songsJson.songs)) {
@@ -488,7 +524,7 @@ export const postAuthRequest = async (endpoint, body) => {
 
       const json = await res.json().catch(() => null);
       if (json) {
-        cachedWorkingHost = host;
+        setWorkingHost(host);
         return json;
       }
     } catch (err) {
@@ -526,12 +562,14 @@ export const resolveYouTubeTrack = async (url) => {
 
   for (const host of uniqueHosts) {
     try {
-      // Local LAN hosts respond in 1.4s; if unreachable (mobile data), fail fast in 3.5s
-      const timeoutMs = isLocalHost(host) ? 3500 : 12000;
+      const isRender = host.includes('onrender.com');
+      // Local LAN hosts respond in 1.4s; if unreachable, fail fast in 3.5s.
+      // Render cloud instances may be waking up, give them up to 26s before timing out.
+      const timeoutMs = isLocalHost(host) ? 3500 : (isRender ? 26000 : 12000);
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), timeoutMs);
 
-      const res = await fetch(`${host}/api/youtube/resolve`, {
+      let res = await fetch(`${host}/api/youtube/resolve`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -542,10 +580,27 @@ export const resolveYouTubeTrack = async (url) => {
       });
       clearTimeout(timer);
 
+      // If Render was cold-sleeping and returned gateway waking status (502/503), retry once after a short breath
+      if (isRender && (res.status === 502 || res.status === 503 || res.status === 504)) {
+        await new Promise((r) => setTimeout(r, 2500));
+        const retryCtrl = new AbortController();
+        const retryTimer = setTimeout(() => retryCtrl.abort(), 18000);
+        res = await fetch(`${host}/api/youtube/resolve`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+          },
+          body: JSON.stringify({ url }),
+          signal: retryCtrl.signal,
+        });
+        clearTimeout(retryTimer);
+      }
+
       const json = await res.json().catch(() => null);
       if (json) {
         if (json.success && json.song) {
-          cachedWorkingHost = host;
+          setWorkingHost(host);
           return {
             success: true,
             song: normalizeBackendSong(json.song),

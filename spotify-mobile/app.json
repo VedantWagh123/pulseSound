@@ -19,6 +19,7 @@
     "android": {
       "package": "com.spotify.mobileapp",
       "backgroundColor": "#070810",
+      "usesCleartextTraffic": true,
       "adaptiveIcon": {
         "backgroundColor": "#090A0F",
         "foregroundImage": "./assets/android-icon-foreground.png",

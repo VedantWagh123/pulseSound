@@ -851,7 +851,9 @@ export const downloadTrack = async (song, options = {}, onProgress = () => {}) =
 
     if (isYt) {
       const ytId = song.youtubeVideoId || (songId.startsWith('yt-') ? songId.replace('yt-', '') : '') || '';
-      if (!rawTarget || rawTarget.includes('googlevideo.com') || (rawTarget.includes('localhost') && Platform.OS === 'android') || !rawTarget.startsWith('http')) {
+      const isDev = typeof __DEV__ !== 'undefined' ? Boolean(__DEV__) : false;
+      const isStaleLocal = !isDev && typeof rawTarget === 'string' && (rawTarget.includes('10.92.55.4') || rawTarget.includes('localhost') || rawTarget.includes('10.0.2.2'));
+      if (!rawTarget || rawTarget.includes('googlevideo.com') || (rawTarget.includes('localhost') && Platform.OS === 'android') || !rawTarget.startsWith('http') || isStaleLocal) {
         rawTarget = getYouTubeProxyStreamUrl(ytId || songId.replace('yt-', ''));
       }
     }
