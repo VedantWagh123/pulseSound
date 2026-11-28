@@ -15,17 +15,65 @@ const getHostFromExpo = () => {
   return null;
 };
 
+let customServerHost = null;
+
+// Immediately restore custom server IP preference if configured by user
+try {
+  AsyncStorage.getItem('@pulse_custom_server_ip')
+    .then((saved) => {
+      if (saved && typeof saved === 'string' && saved.trim().length > 0) {
+        let cleaned = saved.trim();
+        if (!cleaned.startsWith('http://') && !cleaned.startsWith('https://')) {
+          cleaned = `http://${cleaned}`;
+        }
+        if (!cleaned.slice(8).includes(':') && !cleaned.includes('onrender.com')) {
+          cleaned = `${cleaned}:4000`;
+        }
+        customServerHost = cleaned;
+      }
+    })
+    .catch(() => {});
+} catch (_) {}
+
+export const setCustomServerHost = async (hostOrIp) => {
+  if (!hostOrIp || typeof hostOrIp !== 'string' || !hostOrIp.trim()) {
+    customServerHost = null;
+    await AsyncStorage.removeItem('@pulse_custom_server_ip').catch(() => {});
+    return null;
+  }
+  let cleaned = hostOrIp.trim();
+  if (!cleaned.startsWith('http://') && !cleaned.startsWith('https://')) {
+    cleaned = `http://${cleaned}`;
+  }
+  if (!cleaned.slice(8).includes(':') && !cleaned.includes('onrender.com')) {
+    cleaned = `${cleaned}:4000`;
+  }
+  customServerHost = cleaned;
+  cachedWorkingHost = cleaned;
+  await AsyncStorage.setItem('@pulse_custom_server_ip', cleaned).catch(() => {});
+  await AsyncStorage.setItem('@pulse_cached_working_host', cleaned).catch(() => {});
+  return cleaned;
+};
+
+export const getCustomServerHost = () => customServerHost;
+
 // Build candidate list of backend hosts
 export const getCandidateHosts = () => {
   const expoHost = getHostFromExpo();
   const list = [];
   const isDev = typeof __DEV__ !== 'undefined' ? Boolean(__DEV__) : false;
 
+  // 0. Explicit user-configured custom server IP
+  if (customServerHost) {
+    list.push(customServerHost);
+  }
+
   // 1. Current Machine IP on local Wi-Fi (Ultra-fast direct connection for phone & local dev)
+  list.push('http://10.63.239.4:4000');
   list.push('http://10.92.55.4:4000');
 
   // 2. Metro host if different and not an emulator loopback
-  if (expoHost && expoHost !== '10.92.55.4' && expoHost !== '10.0.2.2' && expoHost !== 'localhost') {
+  if (expoHost && expoHost !== '10.63.239.4' && expoHost !== '10.92.55.4' && expoHost !== '10.0.2.2' && expoHost !== 'localhost') {
     list.push(`http://${expoHost}:4000`);
   }
 
@@ -43,6 +91,38 @@ export const getCandidateHosts = () => {
   }
 
   return Array.from(new Set(list));
+};
+
+// Auto-detect live backend server on local Wi-Fi network
+export const autoDetectLocalServer = async () => {
+  const candidates = [
+    'http://10.63.239.4:4000',
+    'http://10.92.55.4:4000',
+    'http://192.168.1.4:4000',
+    'http://192.168.0.4:4000',
+    'http://192.168.1.100:4000',
+  ];
+  const expoHost = getHostFromExpo();
+  if (expoHost && !candidates.includes(`http://${expoHost}:4000`)) {
+    candidates.unshift(`http://${expoHost}:4000`);
+  }
+  if (customServerHost && !candidates.includes(customServerHost)) {
+    candidates.unshift(customServerHost);
+  }
+
+  for (const host of candidates) {
+    try {
+      const ctrl = new AbortController();
+      const t = setTimeout(() => ctrl.abort(), 1200);
+      const res = await fetch(`${host}/api/song/list`, { signal: ctrl.signal });
+      clearTimeout(t);
+      if (res.ok) {
+        await setCustomServerHost(host);
+        return { success: true, host };
+      }
+    } catch (_) {}
+  }
+  return { success: false };
 };
 
 let cachedWorkingHost = null;
@@ -559,7 +639,7 @@ export const resolveYouTubeTrack = async (url) => {
       const isRender = host.includes('onrender.com');
       // Local LAN hosts respond in 1.4s; if unreachable, fail fast in 3.5s.
       // Render cloud instances may be waking up, give them up to 26s before timing out.
-      const timeoutMs = isLocalHost(host) ? 3500 : (isRender ? 26000 : 12000);
+      const timeoutMs = isLocalHost(host) ? 2200 : (isRender ? 20000 : 10000);
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), timeoutMs);
 
@@ -576,9 +656,9 @@ export const resolveYouTubeTrack = async (url) => {
 
       // If Render was cold-sleeping and returned gateway waking status (502/503), retry once after a short breath
       if (isRender && (res.status === 502 || res.status === 503 || res.status === 504)) {
-        await new Promise((r) => setTimeout(r, 2500));
+        await new Promise((r) => setTimeout(r, 2000));
         const retryCtrl = new AbortController();
-        const retryTimer = setTimeout(() => retryCtrl.abort(), 18000);
+        const retryTimer = setTimeout(() => retryCtrl.abort(), 12000);
         res = await fetch(`${host}/api/youtube/resolve`, {
           method: 'POST',
           headers: {
@@ -607,27 +687,28 @@ export const resolveYouTubeTrack = async (url) => {
         };
       }
     } catch (err) {
-      if (err.name !== 'AbortError') {
-        const msg = String(err?.message || '');
-        if (
-          msg.includes('ConnectException') ||
-          msg.includes('failed to connect') ||
-          msg.includes('Network request failed') ||
-          msg.includes('ECONNREFUSED') ||
-          msg.includes('CLEARTEXT') ||
-          msg.includes('UnknownServiceException') ||
-          msg.includes('localhost')
-        ) {
-          lastError = 'Connecting to stream server... Please ensure backend is running and phone is connected.';
-        } else {
-          lastError = msg;
-        }
+      const msg = String(err?.message || '');
+      const isAbort = err.name === 'AbortError' || msg.includes('cancel') || msg.includes('abort');
+      if (isAbort) {
+        lastError = `Connection timed out (${host.replace('http://', '')}).`;
+      } else if (
+        msg.includes('ConnectException') ||
+        msg.includes('failed to connect') ||
+        msg.includes('Network request failed') ||
+        msg.includes('ECONNREFUSED') ||
+        msg.includes('CLEARTEXT') ||
+        msg.includes('UnknownServiceException') ||
+        msg.includes('localhost')
+      ) {
+        lastError = `Could not reach ${host.replace('http://', '')}. Please verify your device and PC are on the same Wi-Fi.`;
+      } else {
+        lastError = msg;
       }
     }
   }
 
-  if (lastError.includes('failed to connect') || lastError.includes('ConnectException')) {
-    lastError = 'Stream server is waking up or offline. Please check your network and try again.';
+  if (lastError.includes('timed out') || lastError.includes('failed to connect') || lastError.includes('ConnectException') || lastError.includes('Could not reach')) {
+    lastError = 'Unable to reach backend stream server. Please ensure backend is running (10.63.239.4:4000) and both devices are on the same Wi-Fi.';
   }
 
   return { success: false, message: lastError };

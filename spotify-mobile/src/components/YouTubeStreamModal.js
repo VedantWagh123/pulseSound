@@ -18,7 +18,13 @@ import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Clipboard from 'expo-clipboard';
 import { usePlayer } from '../context/PlayerContext';
-import { resolveYouTubeTrack, fetchYouTubeOEmbed } from '../config/api';
+import {
+  resolveYouTubeTrack,
+  fetchYouTubeOEmbed,
+  setCustomServerHost,
+  getCustomServerHost,
+  autoDetectLocalServer,
+} from '../config/api';
 import {
   canDrawOverlays,
   requestOverlayPermission,
@@ -70,6 +76,39 @@ export const YouTubeStreamModal = () => {
   const [isResolvingQueue, setIsResolvingQueue] = useState(false);
   const [offlineProgressMap, setOfflineProgressMap] = useState({});
   const [isOverlayActive, setIsOverlayActive] = useState(false);
+  const [showIpInput, setShowIpInput] = useState(false);
+  const [manualIp, setManualIp] = useState('10.63.239.4');
+
+  const handleAutoDetectServer = async () => {
+    if (showInAppToast) {
+      showInAppToast('Scanning Wi-Fi network for backend server...', 'info');
+    }
+    const res = await autoDetectLocalServer();
+    if (res && res.success) {
+      if (showInAppToast) {
+        showInAppToast(`Connected to server: ${res.host.replace('http://', '')} ✨`, 'success');
+      }
+      setErrorMessage('');
+      setShowIpInput(false);
+    } else {
+      if (showInAppToast) {
+        showInAppToast('Could not auto-detect server. Please enter IP below.', 'info');
+      }
+      setShowIpInput(true);
+    }
+  };
+
+  const handleSaveManualIp = async () => {
+    if (!manualIp || !manualIp.trim()) return;
+    const saved = await setCustomServerHost(manualIp.trim());
+    if (saved) {
+      if (showInAppToast) {
+        showInAppToast(`Server IP saved: ${saved.replace('http://', '')} ✨`, 'success');
+      }
+      setErrorMessage('');
+      setShowIpInput(false);
+    }
+  };
 
   useEffect(() => {
     let mounted = true;
@@ -728,15 +767,51 @@ export const YouTubeStreamModal = () => {
               )}
             </View>
 
-            {/* Responsive, Sleek Error / Notice Message */}
+            {/* Responsive, Sleek Error / Notice Message with Instant Auto-Fix Actions */}
             {errorMessage ? (
               <View style={styles.errorBanner}>
                 <View style={styles.errorIconCircle}>
                   <Ionicons name="information-circle" size={17} color="#F87171" />
                 </View>
                 <View style={styles.errorTextContainer}>
-                  <Text style={styles.errorTitle}>Stream Notice</Text>
+                  <Text style={styles.errorTitle}>Stream Connection Notice</Text>
                   <Text style={styles.errorText}>{errorMessage}</Text>
+
+                  {/* Quick Auto-Detect & Server IP Config Buttons */}
+                  <View style={{ flexDirection: 'row', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
+                    <TouchableOpacity
+                      onPress={handleAutoDetectServer}
+                      style={styles.retryDetectBtn}
+                      activeOpacity={0.8}
+                    >
+                      <Ionicons name="refresh" size={12} color="#38BDF8" />
+                      <Text style={styles.retryDetectBtnText}>Auto-Detect Server</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      onPress={() => setShowIpInput(!showIpInput)}
+                      style={styles.retryDetectBtn}
+                      activeOpacity={0.8}
+                    >
+                      <Ionicons name="settings-outline" size={12} color="#C084FC" />
+                      <Text style={styles.retryDetectBtnText}>Configure IP</Text>
+                    </TouchableOpacity>
+                  </View>
+
+                  {showIpInput && (
+                    <View style={styles.ipInputRow}>
+                      <TextInput
+                        value={manualIp}
+                        onChangeText={setManualIp}
+                        placeholder="e.g. 10.63.239.4"
+                        placeholderTextColor="#64748B"
+                        style={styles.ipTextInput}
+                        autoCapitalize="none"
+                      />
+                      <TouchableOpacity onPress={handleSaveManualIp} style={styles.ipSaveBtn}>
+                        <Text style={styles.ipSaveBtnText}>Save</Text>
+                      </TouchableOpacity>
+                    </View>
+                  )}
                 </View>
                 <TouchableOpacity
                   onPress={() => setErrorMessage('')}
@@ -1642,6 +1717,50 @@ const styles = StyleSheet.create({
   },
   errorDismissBtn: {
     padding: 2,
+  },
+  retryDetectBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    paddingVertical: 5,
+    paddingHorizontal: 9,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.12)',
+  },
+  retryDetectBtnText: {
+    color: '#F1F5F9',
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  ipInputRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 8,
+  },
+  ipTextInput: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.4)',
+    borderWidth: 1,
+    borderColor: 'rgba(139, 92, 246, 0.4)',
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    color: '#F8FAFC',
+    fontSize: 12,
+  },
+  ipSaveBtn: {
+    backgroundColor: '#8B5CF6',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 8,
+  },
+  ipSaveBtnText: {
+    color: '#FFFFFF',
+    fontSize: 11.5,
+    fontWeight: '700',
   },
   resolvedCard: {
     borderRadius: 20,

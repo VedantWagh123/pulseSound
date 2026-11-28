@@ -158,6 +158,7 @@ const withPulseOverlayNativeFiles = (config) => {
         </trust-anchors>
     </base-config>
     <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="true">10.63.239.4</domain>
         <domain includeSubdomains="true">10.92.55.4</domain>
         <domain includeSubdomains="true">10.0.2.2</domain>
         <domain includeSubdomains="true">localhost</domain>
