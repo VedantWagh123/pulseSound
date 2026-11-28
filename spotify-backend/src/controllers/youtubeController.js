@@ -430,6 +430,36 @@ export const importYouTubeAdmin = async (req, res) => {
             }
         }
 
+        // 3.1 Permanent Cloudinary Audio Upload (Ensures link never expires and no bot blocks)
+        let permanentAudioUrl = formatUrl;
+        try {
+            console.log(`[importYouTubeAdmin] Streaming audio to Cloudinary for permanent storage (${videoId})...`);
+            const audioUpload = await new Promise(async (resolve, reject) => {
+                const upstream = await fetch(formatUrl);
+                if (!upstream.ok || !upstream.body) {
+                    return reject(new Error(`Failed to fetch upstream audio: ${upstream.status}`));
+                }
+                const cldStream = cloudinary.uploader.upload_stream(
+                    {
+                        resource_type: "video",
+                        folder: "pulsesound/audio",
+                        format: "mp3",
+                    },
+                    (err, result) => {
+                        if (err) return reject(err);
+                        resolve(result);
+                    }
+                );
+                Readable.fromWeb(upstream.body).pipe(cldStream);
+            });
+            if (audioUpload?.secure_url) {
+                permanentAudioUrl = audioUpload.secure_url;
+                console.log(`[importYouTubeAdmin] Permanent Cloudinary audio saved: ${permanentAudioUrl}`);
+            }
+        } catch (uploadErr) {
+            console.warn(`[importYouTubeAdmin] Cloudinary audio upload note:`, uploadErr.message);
+        }
+
         // 4. Resolve Album or Playlist
         const isAddToPlaylist = destinationType === 'playlist' && Boolean(playlistId);
         let targetPlaylist = null;
@@ -456,10 +486,10 @@ export const importYouTubeAdmin = async (req, res) => {
             album: albumName,
             artist: (artist || details.artist).trim(),
             image: finalImageUrl,
-            file: formatUrl,
-            originalFile: formatUrl,
-            streamUrl96k: formatUrl,
-            streamUrl128k: formatUrl,
+            file: permanentAudioUrl,
+            originalFile: permanentAudioUrl,
+            streamUrl96k: permanentAudioUrl,
+            streamUrl128k: permanentAudioUrl,
             duration: details.duration,
             durationMillis: details.durationMillis,
             bitrate: details.bitrate,

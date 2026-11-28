@@ -24,21 +24,21 @@ import { usePlayer } from '../context/PlayerContext';
 import CanvasVideoPlayer from './CanvasVideoPlayer';
 
 // =========================================================================
-// Real-Time Audio Spectrum Bars for HUD Controls Area
+// Real-Time Audio Spectrum Bars for HUD Controls Area (GPU Native Driver)
 // =========================================================================
 const AudioSpectrumWaveform = React.memo(({ isPlaying, energy = 0.2, beatCount = 0 }) => {
   const barCount = 18;
   const barAnims = useRef(
-    Array.from({ length: barCount }, () => new Animated.Value(6))
+    Array.from({ length: barCount }, () => new Animated.Value(0.18))
   ).current;
 
   useEffect(() => {
     if (!isPlaying) {
       barAnims.forEach((anim) => {
         Animated.timing(anim, {
-          toValue: 5,
-          duration: 350,
-          useNativeDriver: false,
+          toValue: 0.18,
+          duration: 250,
+          useNativeDriver: true,
         }).start();
       });
       return;
@@ -46,12 +46,12 @@ const AudioSpectrumWaveform = React.memo(({ isPlaying, energy = 0.2, beatCount =
 
     const animations = barAnims.map((anim, i) => {
       const harmonic = Math.sin((i / barCount) * Math.PI);
-      const targetHeight = Math.max(6, Math.min(26, harmonic * (18 + energy * 20)));
+      const targetScale = Math.max(0.18, Math.min(1.0, harmonic * (0.55 + energy * 0.75)));
       return Animated.timing(anim, {
-        toValue: targetHeight,
+        toValue: targetScale,
         duration: 95,
         easing: Easing.linear,
-        useNativeDriver: false,
+        useNativeDriver: true,
       });
     });
 
@@ -69,7 +69,7 @@ const AudioSpectrumWaveform = React.memo(({ isPlaying, energy = 0.2, beatCount =
             style={[
               styles.waveBar,
               {
-                height: anim,
+                transform: [{ scaleY: anim }],
                 backgroundColor: barColor,
                 opacity: isPlaying ? 0.9 : 0.3,
               },
@@ -452,12 +452,15 @@ export const FullPlayerModal = () => {
     ]).start();
   }, [trackId, clearSequenceTimer, startPhase, swipeX, artworkEntranceScale, artworkEntranceOpacity]);
 
-  // Sub-Bass Beat Pulse on detected transients
+  // Sub-Bass Beat Pulse on detected transients (strictly static while loading, buffering, or silent)
+  const isActivelyAudible = isPlaying && playbackPosition >= 600;
+
   useEffect(() => {
-    if (!isPlaying || beatCount === 0) {
+    if (!isActivelyAudible || beatCount === 0) {
       Animated.spring(artworkBeatPulse, {
-        toValue: 1,
-        friction: 7,
+        toValue: 1.0,
+        friction: 8,
+        tension: 50,
         useNativeDriver: true,
       }).start();
       return;
@@ -477,7 +480,7 @@ export const FullPlayerModal = () => {
         useNativeDriver: true,
       }),
     ]).start();
-  }, [beatCount, isPlaying, bassEnergy, artworkBeatPulse]);
+  }, [beatCount, isActivelyAudible, bassEnergy, artworkBeatPulse]);
 
   // =========================================================================
   // Horizontal Swipe Navigation PanResponder
@@ -820,11 +823,11 @@ export const FullPlayerModal = () => {
 
           {/* Bottom Controls Group (Always visible, never removed) */}
           <View style={styles.bottomControlsGroup}>
-              {/* Real-Time Audio Spectrum Bars */}
+              {/* Real-Time Audio Spectrum Bars (Only dances when sound is actively playing) */}
               <AudioSpectrumWaveform
-                isPlaying={isPlaying}
-                energy={audioEnergy}
-                beatCount={beatCount}
+                isPlaying={isActivelyAudible}
+                energy={isActivelyAudible ? audioEnergy : 0.05}
+                beatCount={isActivelyAudible ? beatCount : 0}
               />
 
               {/* Track Info & Like / Equalizer Controls */}
@@ -1364,6 +1367,7 @@ const styles = StyleSheet.create({
   },
   waveBar: {
     width: 3.5,
+    height: 24,
     borderRadius: 2,
   },
 

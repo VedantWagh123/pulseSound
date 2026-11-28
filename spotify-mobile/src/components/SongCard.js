@@ -46,35 +46,35 @@ export const SongCard = ({ song, index, onRemove, queue, queueSource }) => {
   const isDownloading = isTrackDownloading ? isTrackDownloading(songId) : false;
   const downloadProgress = getTrackDownloadProgress ? getTrackDownloadProgress(songId) : 0;
 
-  // Real-time Bouncy Equalizer Bars for Active Song
-  const bar1 = useRef(new Animated.Value(4)).current;
-  const bar2 = useRef(new Animated.Value(14)).current;
-  const bar3 = useRef(new Animated.Value(8)).current;
+  // Real-time Bouncy Equalizer Bars for Active Song (GPU Native Driver)
+  const bar1 = useRef(new Animated.Value(0.25)).current;
+  const bar2 = useRef(new Animated.Value(0.75)).current;
+  const bar3 = useRef(new Animated.Value(0.45)).current;
 
   useEffect(() => {
     if (!isCurrent || !isPlaying) {
-      bar1.setValue(4);
-      bar2.setValue(8);
-      bar3.setValue(5);
+      bar1.setValue(0.25);
+      bar2.setValue(0.5);
+      bar3.setValue(0.3);
       return;
     }
 
     const anim1 = Animated.loop(
       Animated.sequence([
-        Animated.timing(bar1, { toValue: 16, duration: 280, easing: Easing.linear, useNativeDriver: false }),
-        Animated.timing(bar1, { toValue: 4, duration: 280, easing: Easing.linear, useNativeDriver: false }),
+        Animated.timing(bar1, { toValue: 1.0, duration: 280, easing: Easing.linear, useNativeDriver: true }),
+        Animated.timing(bar1, { toValue: 0.25, duration: 280, easing: Easing.linear, useNativeDriver: true }),
       ])
     );
     const anim2 = Animated.loop(
       Animated.sequence([
-        Animated.timing(bar2, { toValue: 5, duration: 220, easing: Easing.linear, useNativeDriver: false }),
-        Animated.timing(bar2, { toValue: 18, duration: 220, easing: Easing.linear, useNativeDriver: false }),
+        Animated.timing(bar2, { toValue: 0.3, duration: 220, easing: Easing.linear, useNativeDriver: true }),
+        Animated.timing(bar2, { toValue: 1.0, duration: 220, easing: Easing.linear, useNativeDriver: true }),
       ])
     );
     const anim3 = Animated.loop(
       Animated.sequence([
-        Animated.timing(bar3, { toValue: 15, duration: 250, easing: Easing.linear, useNativeDriver: false }),
-        Animated.timing(bar3, { toValue: 4, duration: 250, easing: Easing.linear, useNativeDriver: false }),
+        Animated.timing(bar3, { toValue: 0.9, duration: 250, easing: Easing.linear, useNativeDriver: true }),
+        Animated.timing(bar3, { toValue: 0.25, duration: 250, easing: Easing.linear, useNativeDriver: true }),
       ])
     );
 
@@ -153,9 +153,9 @@ export const SongCard = ({ song, index, onRemove, queue, queueSource }) => {
             >
               {isPlaying ? (
                 <View style={styles.equalizerRow}>
-                  <Animated.View style={[styles.eqBar, { height: bar1 }]} />
-                  <Animated.View style={[styles.eqBar, { height: bar2 }]} />
-                  <Animated.View style={[styles.eqBar, { height: bar3 }]} />
+                  <Animated.View style={[styles.eqBar, { transform: [{ scaleY: bar1 }] }]} />
+                  <Animated.View style={[styles.eqBar, { transform: [{ scaleY: bar2 }] }]} />
+                  <Animated.View style={[styles.eqBar, { transform: [{ scaleY: bar3 }] }]} />
                 </View>
               ) : (
                 <Ionicons name="play" size={16} color="#C084FC" />
@@ -338,6 +338,7 @@ const styles = StyleSheet.create({
   },
   eqBar: {
     width: 3.5,
+    height: 16,
     backgroundColor: '#C084FC',
     borderRadius: 2,
   },

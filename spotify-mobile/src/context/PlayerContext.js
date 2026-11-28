@@ -2149,7 +2149,7 @@ export const PlayerProvider = ({ children }) => {
         rollingBassAvgRef.current = rollingBassAvgRef.current * 0.80 + bass * 0.20;
 
         if ((bass > rollingBassAvgRef.current * 1.28 || energy > rollingEnergyAvgRef.current * 1.32) && (bass > 0.14 || energy > 0.15)) {
-          if (now - lastBeatTimeRef.current > 220) {
+          if (now - lastBeatTimeRef.current > 220 && (playbackPositionRef.current >= 600)) {
             lastBeatTimeRef.current = now;
             setBeatCount((c) => c + 1);
           }
@@ -2209,13 +2209,13 @@ export const PlayerProvider = ({ children }) => {
     }
   };
 
-  // Continuous beat & audio energy synchronization clock (Only active when Full Player is visible)
+  // Continuous beat & audio energy synchronization clock (Only active when Full Player is visible AND sound is actively playing)
   useEffect(() => {
-    if (!isPlaying || !isFullPlayerOpen) {
-      setAudioEnergy(0.25);
-      setBassEnergy(0.22);
-      setMidEnergy(0.25);
-      setTrebleEnergy(0.20);
+    if (!isPlaying || !isFullPlayerOpen || playbackPosition < 600) {
+      setAudioEnergy(0.08);
+      setBassEnergy(0.08);
+      setMidEnergy(0.08);
+      setTrebleEnergy(0.08);
       return;
     }
     const beatTimer = setInterval(() => {
@@ -2236,7 +2236,7 @@ export const PlayerProvider = ({ children }) => {
     }, 120);
 
     return () => clearInterval(beatTimer);
-  }, [isPlaying, isFullPlayerOpen]);
+  }, [isPlaying, isFullPlayerOpen, playbackPosition >= 600]);
 
   // Dynamically activate/deactivate hardware audio sampling when FullPlayer opens/closes
   useEffect(() => {
@@ -2585,6 +2585,11 @@ export const PlayerProvider = ({ children }) => {
     const dur = parseDurationToMillis(track.duration);
     setPlaybackDuration(dur);
     setIsPlaying(true);
+    setBeatCount(0);
+    setAudioEnergy(0.08);
+    setBassEnergy(0.08);
+    setMidEnergy(0.08);
+    setTrebleEnergy(0.08);
     hasCrossfadedRef.current = false;
     isTransitioningRef.current = false;
 
