@@ -22,23 +22,54 @@ const port = process.env.PORT || 4000;
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-// Automatic Self-Patch for @distube/ytdl-core on Render & local servers
+// Automatic Comprehensive Self-Patch for @distube/ytdl-core on Render & local servers
 try {
-    const candidatePaths = [
-        path.resolve(__dirname, 'node_modules/@distube/ytdl-core/dist/solver/worker.js'),
-        path.resolve(process.cwd(), 'node_modules/@distube/ytdl-core/dist/solver/worker.js'),
-        path.resolve(process.cwd(), 'spotify-backend/node_modules/@distube/ytdl-core/dist/solver/worker.js'),
+    const candidateDirs = [
+        path.resolve(__dirname),
+        path.resolve(process.cwd()),
+        path.resolve(process.cwd(), 'spotify-backend'),
     ];
-    for (const p of candidatePaths) {
-        if (fs.existsSync(p)) {
-            let raw = fs.readFileSync(p, 'utf8');
-            if (!raw.includes('addOnDisposeCallback')) {
-                raw = raw.replace(
-                    'var document = Object.create(null)',
-                    'var document = { addOnDisposeCallback: function() {} }; globalThis.addOnDisposeCallback = function() {}; var _unused = Object.create(null)'
-                );
-                fs.writeFileSync(p, raw, 'utf8');
-                console.log(`⚡ [Startup] Patched addOnDisposeCallback at ${p}`);
+    for (const dir of candidateDirs) {
+        const solverDir = path.resolve(dir, 'node_modules/@distube/ytdl-core/dist/solver');
+        const workerPath = path.resolve(solverDir, 'worker.js');
+        const indexPath = path.resolve(solverDir, 'index.js');
+
+        if (fs.existsSync(workerPath)) {
+            let content = fs.readFileSync(workerPath, 'utf8');
+            let modified = false;
+
+            if (!content.includes('addOnDisposeCallback')) {
+                const target = 'var document = Object.create(null), navigator = Object.create(null), self = globalThis, window = globalThis;';
+                const replacement = 'var document = { addOnDisposeCallback: function() {} }, navigator = Object.create(null), self = globalThis, window = globalThis;\nglobalThis.addOnDisposeCallback = function() {};';
+                if (content.includes(target)) {
+                    content = content.replace(target, replacement);
+                    modified = true;
+                } else if (content.includes('var document = Object.create(null)')) {
+                    content = content.replace(
+                        'var document = Object.create(null)',
+                        'var document = { addOnDisposeCallback: function() {} }; globalThis.addOnDisposeCallback = function() {}; var _unused = Object.create(null)'
+                    );
+                    modified = true;
+                }
+            }
+
+            if (content.includes('const TIMEOUT_MS = 2000;')) {
+                content = content.replace('const TIMEOUT_MS = 2000;', 'const TIMEOUT_MS = 15000;');
+                modified = true;
+            }
+
+            if (modified) {
+                fs.writeFileSync(workerPath, content, 'utf8');
+                console.log(`⚡ [Startup] Patched worker.js (addOnDisposeCallback + TIMEOUT_MS=15s) at ${workerPath}`);
+            }
+        }
+
+        if (fs.existsSync(indexPath)) {
+            let indexContent = fs.readFileSync(indexPath, 'utf8');
+            if (indexContent.includes('const CALL_DEADLINE_MS = 10_000;')) {
+                indexContent = indexContent.replace('const CALL_DEADLINE_MS = 10_000;', 'const CALL_DEADLINE_MS = 30_000;');
+                fs.writeFileSync(indexPath, indexContent, 'utf8');
+                console.log(`⚡ [Startup] Patched index.js (CALL_DEADLINE_MS=30s) at ${indexPath}`);
             }
         }
     }

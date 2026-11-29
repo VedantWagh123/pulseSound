@@ -8,19 +8,52 @@ import { uploadVideoFast } from './songController.js';
 import { fileURLToPath } from 'url';
 import path from 'path';
 
-// Runtime Self-Patch: Guarantees @distube/ytdl-core player solver never crashes with addOnDisposeCallback on cloud/Render
+// Runtime Self-Patch: Guarantees @distube/ytdl-core player solver never crashes with addOnDisposeCallback or deadline timeouts on cloud/Render
 try {
     const currentDir = path.dirname(fileURLToPath(import.meta.url));
-    const workerPath = path.resolve(currentDir, '../../node_modules/@distube/ytdl-core/dist/solver/worker.js');
-    if (fs.existsSync(workerPath)) {
-        let content = fs.readFileSync(workerPath, 'utf8');
-        if (!content.includes('addOnDisposeCallback')) {
-            const target = 'var document = Object.create(null), navigator = Object.create(null), self = globalThis, window = globalThis;';
-            const replacement = 'var document = { addOnDisposeCallback: function() {} }, navigator = Object.create(null), self = globalThis, window = globalThis;\nglobalThis.addOnDisposeCallback = function() {};';
-            if (content.includes(target)) {
-                content = content.replace(target, replacement);
+    const candidateDirs = [
+        path.resolve(currentDir, '../..'),
+        path.resolve(process.cwd()),
+        path.resolve(process.cwd(), 'spotify-backend'),
+    ];
+    for (const dir of candidateDirs) {
+        const solverDir = path.resolve(dir, 'node_modules/@distube/ytdl-core/dist/solver');
+        const workerPath = path.resolve(solverDir, 'worker.js');
+        const indexPath = path.resolve(solverDir, 'index.js');
+
+        if (fs.existsSync(workerPath)) {
+            let content = fs.readFileSync(workerPath, 'utf8');
+            let modified = false;
+            if (!content.includes('addOnDisposeCallback')) {
+                const target = 'var document = Object.create(null), navigator = Object.create(null), self = globalThis, window = globalThis;';
+                const replacement = 'var document = { addOnDisposeCallback: function() {} }, navigator = Object.create(null), self = globalThis, window = globalThis;\nglobalThis.addOnDisposeCallback = function() {};';
+                if (content.includes(target)) {
+                    content = content.replace(target, replacement);
+                    modified = true;
+                } else if (content.includes('var document = Object.create(null)')) {
+                    content = content.replace(
+                        'var document = Object.create(null)',
+                        'var document = { addOnDisposeCallback: function() {} }; globalThis.addOnDisposeCallback = function() {}; var _unused = Object.create(null)'
+                    );
+                    modified = true;
+                }
+            }
+            if (content.includes('const TIMEOUT_MS = 2000;')) {
+                content = content.replace('const TIMEOUT_MS = 2000;', 'const TIMEOUT_MS = 15000;');
+                modified = true;
+            }
+            if (modified) {
                 fs.writeFileSync(workerPath, content, 'utf8');
-                console.log('⚡ [Self-Patch] Applied addOnDisposeCallback patch to @distube/ytdl-core worker.js');
+                console.log('⚡ [Self-Patch] Applied addOnDisposeCallback & TIMEOUT_MS=15s patch to worker.js');
+            }
+        }
+
+        if (fs.existsSync(indexPath)) {
+            let indexContent = fs.readFileSync(indexPath, 'utf8');
+            if (indexContent.includes('const CALL_DEADLINE_MS = 10_000;')) {
+                indexContent = indexContent.replace('const CALL_DEADLINE_MS = 10_000;', 'const CALL_DEADLINE_MS = 30_000;');
+                fs.writeFileSync(indexPath, indexContent, 'utf8');
+                console.log('⚡ [Self-Patch] Applied CALL_DEADLINE_MS=30s patch to index.js');
             }
         }
     }
@@ -322,10 +355,51 @@ export const resolveYouTube = async (req, res) => {
         });
     } catch (error) {
         console.error("YouTube Resolve Error:", error.message);
+        const causeMsg = error.cause ? ` (${error.cause?.message || error.cause})` : '';
         return res.status(500).json({
             success: false,
-            message: error.message || "Failed to resolve YouTube audio stream",
+            message: `${error.message || "Failed to resolve YouTube audio stream"}${causeMsg}`,
         });
+    }
+};
+
+// Diagnostic test endpoint to pinpoint ytdl solver state on Render / Cloud
+export const debugYtdl = async (req, res) => {
+    try {
+        const workerPath = path.resolve(process.cwd(), 'node_modules/@distube/ytdl-core/dist/solver/worker.js');
+        const indexPath = path.resolve(process.cwd(), 'node_modules/@distube/ytdl-core/dist/solver/index.js');
+        const workerContent = fs.existsSync(workerPath) ? fs.readFileSync(workerPath, 'utf8').substring(0, 500) : 'not found';
+        const indexContent = fs.existsSync(indexPath) ? fs.readFileSync(indexPath, 'utf8').substring(0, 500) : 'not found';
+
+        let resolveErr = null;
+        let infoResult = null;
+        try {
+            const ytdl = new Ytdl({ timeoutMs: 15000 });
+            infoResult = await ytdl.getInfo('dQw4w9WgXcQ');
+        } catch (e) {
+            resolveErr = {
+                message: e.message,
+                name: e.name,
+                cause: e.cause ? {
+                    message: e.cause?.message || String(e.cause),
+                    name: e.cause?.name,
+                    cause: e.cause?.cause ? {
+                        message: e.cause.cause?.message || String(e.cause.cause),
+                    } : null
+                } : null
+            };
+        }
+
+        return res.json({
+            success: !resolveErr,
+            title: infoResult?.videoDetails?.title,
+            formatsCount: infoResult?.formats?.length,
+            error: resolveErr,
+            workerSnippet: workerContent,
+            indexSnippet: indexContent,
+        });
+    } catch (outerErr) {
+        return res.status(500).json({ error: outerErr.message });
     }
 };
 
