@@ -82,7 +82,8 @@ let primaryYtdl = null;
 const getPrimaryYtdl = () => {
     if (!primaryYtdl) {
         primaryYtdl = new Ytdl({
-            timeoutMs: 4500,
+            clients: [Client.WebEmbedded, Client.Tv],
+            timeoutMs: 8000,
             cookie: process.env.YOUTUBE_COOKIE || undefined,
         });
     }
@@ -118,7 +119,7 @@ export const prefetchInitialChunk = async (videoId, streamUrl) => {
 export const fetchYouTubeInfo = async (videoId) => {
     const cookie = process.env.YOUTUBE_COOKIE || undefined;
 
-    // 1. Fast Primary Ytdl with cached decipher functions (runs in ~1.0 - 1.5s)
+    // 1. Fast Primary Ytdl with WebEmbedded & Tv clients (bypasses datacenter 403 blocks)
     try {
         const ytdl = getPrimaryYtdl();
         const info = await ytdl.getInfo(videoId);
@@ -126,36 +127,23 @@ export const fetchYouTubeInfo = async (videoId) => {
             return info;
         }
     } catch (err) {
-        console.warn(`[YouTube Resolver] Fast ytdl note for ${videoId}:`, err.message);
+        console.warn(`[YouTube Resolver] Primary note for ${videoId}:`, err.message);
     }
 
-    // 2. Fallback with fresh instance if decipher token changed
+    // 2. Fallback with Tv client
     try {
-        primaryYtdl = new Ytdl({ timeoutMs: 4000, cookie });
-        const info = await primaryYtdl.getInfo(videoId);
+        const tvYtdl = new Ytdl({ clients: [Client.Tv], timeoutMs: 8000, cookie });
+        const info = await tvYtdl.getInfo(videoId);
         if (info && Array.isArray(info.formats) && info.formats.length > 0) {
             return info;
         }
     } catch (fallbackErr) {
-        console.warn(`[YouTube Resolver] Fallback note for ${videoId}:`, fallbackErr.message);
+        console.warn(`[YouTube Resolver] Tv fallback note for ${videoId}:`, fallbackErr.message);
     }
 
-    // 3. Fallback with WebEmbedded client (fast & resilient against datacenter restrictions)
-    try {
-        const ytdlEmbedded = new Ytdl({
-            clients: [Client.WebEmbedded, Client.WebCreator],
-            timeoutMs: 4500,
-            cookie,
-        });
-        const info = await ytdlEmbedded.getInfo(videoId);
-        if (info && Array.isArray(info.formats) && info.formats.length > 0) {
-            return info;
-        }
-    } catch (_) {}
-
-    // Final attempt
-    const ytdlFinal = new Ytdl({ timeoutMs: 5000, cookie });
-    return await ytdlFinal.getInfo(videoId);
+    // 3. Fallback with fresh WebEmbedded instance
+    const finalYtdl = new Ytdl({ clients: [Client.WebEmbedded], timeoutMs: 8000, cookie });
+    return await finalYtdl.getInfo(videoId);
 };
 
 // Helper to extract 11-char YouTube Video ID from any URL or raw ID
