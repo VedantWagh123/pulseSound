@@ -1,6 +1,7 @@
 import express from "express";
 import cors from 'cors';
 import 'dotenv/config';
+import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
 import mongoose from "mongoose";
@@ -20,6 +21,30 @@ const app = express();
 const port = process.env.PORT || 4000;
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+
+// Automatic Self-Patch for @distube/ytdl-core on Render & local servers
+try {
+    const candidatePaths = [
+        path.resolve(__dirname, 'node_modules/@distube/ytdl-core/dist/solver/worker.js'),
+        path.resolve(process.cwd(), 'node_modules/@distube/ytdl-core/dist/solver/worker.js'),
+        path.resolve(process.cwd(), 'spotify-backend/node_modules/@distube/ytdl-core/dist/solver/worker.js'),
+    ];
+    for (const p of candidatePaths) {
+        if (fs.existsSync(p)) {
+            let raw = fs.readFileSync(p, 'utf8');
+            if (!raw.includes('addOnDisposeCallback')) {
+                raw = raw.replace(
+                    'var document = Object.create(null)',
+                    'var document = { addOnDisposeCallback: function() {} }; globalThis.addOnDisposeCallback = function() {}; var _unused = Object.create(null)'
+                );
+                fs.writeFileSync(p, raw, 'utf8');
+                console.log(`⚡ [Startup] Patched addOnDisposeCallback at ${p}`);
+            }
+        }
+    }
+} catch (e) {
+    console.warn('[Startup Patch Note]:', e.message);
+}
 
 // Direct LAN APK download endpoint
 app.use('/download', express.static(path.join(__dirname, 'public', 'download')));
@@ -99,12 +124,27 @@ app.use("/api/youtube", youtubeRouter);
 
 // Health check & lightweight Keep-Alive endpoint (for cron-job.org / uptime monitoring)
 app.get(['/api/health', '/ping'], (req, res) => {
+    let patchStatus = 'unknown';
+    try {
+        const p = path.resolve(__dirname, 'node_modules/@distube/ytdl-core/dist/solver/worker.js');
+        if (fs.existsSync(p)) {
+            const raw = fs.readFileSync(p, 'utf8');
+            patchStatus = raw.includes('addOnDisposeCallback') ? 'patched' : 'unpatched';
+        } else {
+            patchStatus = 'not_found';
+        }
+    } catch (e) {
+        patchStatus = 'err: ' + e.message;
+    }
+
     res.status(200).json({
         status: 'OK',
         uptime: Math.floor(process.uptime()),
         timestamp: new Date().toISOString(),
         service: 'Pulse Sound API (Keep-Alive Active)',
         mongoConnected: mongoose.connection.readyState === 1,
+        patchStatus,
+        cwd: process.cwd(),
     });
 });
 
