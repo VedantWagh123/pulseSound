@@ -377,37 +377,36 @@ export const resolveYouTube = async (req, res) => {
 // Diagnostic test endpoint to pinpoint ytdl solver state on Render / Cloud
 export const debugYtdl = async (req, res) => {
     try {
-        const workerPath = path.resolve(process.cwd(), 'node_modules/@distube/ytdl-core/dist/solver/worker.js');
-        const indexPath = path.resolve(process.cwd(), 'node_modules/@distube/ytdl-core/dist/solver/index.js');
-        const workerContent = fs.existsSync(workerPath) ? fs.readFileSync(workerPath, 'utf8').substring(0, 500) : 'not found';
-        const indexContent = fs.existsSync(indexPath) ? fs.readFileSync(indexPath, 'utf8').substring(0, 500) : 'not found';
+        const clientResults = {};
+        const clientsToTest = [
+            { name: 'Tv', client: [Client.Tv] },
+            { name: 'WebEmbedded', client: [Client.WebEmbedded] },
+            { name: 'Mweb', client: [Client.Mweb] },
+            { name: 'WebMusic', client: [Client.WebMusic] },
+            { name: 'WebCreator', client: [Client.WebCreator] },
+        ];
 
-        let resolveErr = null;
-        let infoResult = null;
-        try {
-            const ytdl = new Ytdl({ timeoutMs: 15000 });
-            infoResult = await ytdl.getInfo('dQw4w9WgXcQ');
-        } catch (e) {
-            resolveErr = {
-                message: e.message,
-                name: e.name,
-                cause: e.cause ? {
-                    message: e.cause?.message || String(e.cause),
-                    name: e.cause?.name,
-                    cause: e.cause?.cause ? {
-                        message: e.cause.cause?.message || String(e.cause.cause),
-                    } : null
-                } : null
-            };
+        for (const item of clientsToTest) {
+            try {
+                const y = new Ytdl({ clients: item.client, timeoutMs: 6000 });
+                const info = await y.getInfo('dQw4w9WgXcQ');
+                clientResults[item.name] = {
+                    ok: true,
+                    formatsCount: info.formats.length,
+                    title: info.videoDetails.title
+                };
+            } catch (err) {
+                clientResults[item.name] = {
+                    ok: false,
+                    error: err.message,
+                    cause: err.cause?.message || null
+                };
+            }
         }
 
         return res.json({
-            success: !resolveErr,
-            title: infoResult?.videoDetails?.title,
-            formatsCount: infoResult?.formats?.length,
-            error: resolveErr,
-            workerSnippet: workerContent,
-            indexSnippet: indexContent,
+            success: Object.values(clientResults).some(r => r.ok),
+            clientResults,
         });
     } catch (outerErr) {
         return res.status(500).json({ error: outerErr.message });
