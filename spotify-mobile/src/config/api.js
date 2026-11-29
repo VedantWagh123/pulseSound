@@ -692,9 +692,9 @@ export const resolveYouTubeTrack = async (url) => {
   for (const host of uniqueHosts) {
     try {
       const isRender = host.includes('onrender.com');
-      // Local LAN hosts respond in 1-2s; if unreachable, fail fast in 1800ms.
-      // Render cloud instances may be waking up, give them up to 26s before timing out.
-      const timeoutMs = isLocalHost(host) ? 1800 : (isRender ? 20000 : 10000);
+      // Local LAN hosts respond in 1-3s; give ample time (7500ms) so YouTube decipher never aborts prematurely
+      // Render cloud instances may be waking up, give them up to 25s before timing out.
+      const timeoutMs = isLocalHost(host) ? 7500 : (isRender ? 25000 : 10000);
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), timeoutMs);
 

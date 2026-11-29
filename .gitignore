@@ -46,4 +46,6 @@ Thumbs.db
 
 # Audio / Video temp assets
 *.tmp
+*.apk
+spotify-backend/public/download/
 
