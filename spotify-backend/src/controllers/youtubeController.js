@@ -5,6 +5,28 @@ import { Readable } from 'stream';
 import songModel from '../models/songModel.js';
 import playlistModel from '../models/playlistModel.js';
 import { uploadVideoFast } from './songController.js';
+import { fileURLToPath } from 'url';
+import path from 'path';
+
+// Runtime Self-Patch: Guarantees @distube/ytdl-core player solver never crashes with addOnDisposeCallback on cloud/Render
+try {
+    const currentDir = path.dirname(fileURLToPath(import.meta.url));
+    const workerPath = path.resolve(currentDir, '../../node_modules/@distube/ytdl-core/dist/solver/worker.js');
+    if (fs.existsSync(workerPath)) {
+        let content = fs.readFileSync(workerPath, 'utf8');
+        if (!content.includes('addOnDisposeCallback')) {
+            const target = 'var document = Object.create(null), navigator = Object.create(null), self = globalThis, window = globalThis;';
+            const replacement = 'var document = { addOnDisposeCallback: function() {} }, navigator = Object.create(null), self = globalThis, window = globalThis;\nglobalThis.addOnDisposeCallback = function() {};';
+            if (content.includes(target)) {
+                content = content.replace(target, replacement);
+                fs.writeFileSync(workerPath, content, 'utf8');
+                console.log('⚡ [Self-Patch] Applied addOnDisposeCallback patch to @distube/ytdl-core worker.js');
+            }
+        }
+    }
+} catch (patchErr) {
+    console.warn('[Self-Patch] Note:', patchErr.message);
+}
 
 // In-memory format cache to make stream resolutions instant (TTL 2 hours)
 const streamCache = new Map();
