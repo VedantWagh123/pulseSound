@@ -57,9 +57,9 @@ jobs:
       - name: Publish APK to GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.2-fast-stream
-          name: "Pulse Sound v1.0.2 (Ultra-Fast 1-2s Stream & Podcast Edition)"
-          body: "Official Android Release APK for Pulse Sound. Features ultra-fast 1-2s YouTube audio streaming, ISO-BMFF M4A hardware playback for long podcasts, aesthetic anime bubble icon, drag-to-dismiss dustbin, and strict queue sequencing."
+          tag_name: v1.0.3-ui-enhanced
+          name: "Pulse Sound v1.0.3 (UI Enhanced & 3-Button Nav Responsive)"
+          body: "Official Android Release APK for Pulse Sound. Fixes Android 3-button bottom navigation bar overlap, transparent borders, uncluttered YouTube streamer box player, and clean search UI."
           files: spotify-mobile/android/app/build/outputs/apk/release/*.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

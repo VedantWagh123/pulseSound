@@ -1,10 +1,13 @@
 import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, Platform } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { usePlayer } from '../context/PlayerContext';
 
 export const BottomNav = () => {
   const { activeTab, setActiveTab, storageStats, downloadedSongs } = usePlayer();
+  const insets = useSafeAreaInsets();
+  const bottomInset = Math.max(insets.bottom, Platform.OS === 'android' ? 10 : 20);
 
   const offlineCount = storageStats?.count || Object.keys(downloadedSongs || {}).length;
 
@@ -16,7 +19,7 @@ export const BottomNav = () => {
   ];
 
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, { paddingBottom: bottomInset }]}>
       {tabs.map((tab) => {
         const isActive = activeTab === tab.id;
         return (
@@ -66,11 +69,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-around',
     alignItems: 'center',
-    backgroundColor: '#070918',
+    backgroundColor: '#080A18',
     borderTopWidth: 1,
-    borderTopColor: 'rgba(168, 85, 247, 0.22)',
+    borderTopColor: 'rgba(255, 255, 255, 0.07)',
     paddingTop: 8,
-    paddingBottom: Platform.OS === 'ios' ? 22 : 14,
   },
   tab: {
     alignItems: 'center',

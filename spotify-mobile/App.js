@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
-import { View, StyleSheet, SafeAreaView, Platform, StatusBar as RNStatusBar } from 'react-native';
+import { View, StyleSheet, Platform, StatusBar as RNStatusBar } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
+import { SafeAreaProvider, SafeAreaView as RNSafeAreaView } from 'react-native-safe-area-context';
 import * as ExpoSplashScreen from 'expo-splash-screen';
 
 // Instantly dismiss default white splash screen so custom dark animation shows directly
@@ -36,7 +37,7 @@ function MainAppContent() {
   const { activeTab } = usePlayer();
 
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <RNSafeAreaView style={styles.safeArea} edges={['top']}>
       <StatusBar style="light" backgroundColor="#060712" />
       <View style={styles.container}>
         {/* Main Content Area */}
@@ -70,7 +71,7 @@ function MainAppContent() {
         <PulseFindModal />
         <YouTubeStreamModal />
       </View>
-    </SafeAreaView>
+    </RNSafeAreaView>
   );
 }
 
@@ -101,20 +102,20 @@ function RootNavigator() {
   // 3. Not Logged In -> Show Professional Auth Screen (Login / Register / Forgot Password)
   if (!currentUser) {
     return (
-      <SafeAreaView style={styles.authSafeArea}>
+      <RNSafeAreaView style={styles.authSafeArea} edges={['top', 'bottom']}>
         <StatusBar style="light" backgroundColor="#060712" />
         <AuthScreen />
-      </SafeAreaView>
+      </RNSafeAreaView>
     );
   }
 
   // 4. Logged In for the First Time -> Show Onboarding Survey with Celebratory Stamp
   if (!currentUser.hasCompletedOnboarding) {
     return (
-      <SafeAreaView style={styles.authSafeArea}>
+      <RNSafeAreaView style={styles.authSafeArea} edges={['top', 'bottom']}>
         <StatusBar style="light" backgroundColor="#060712" />
         <OnboardingSurveyScreen />
-      </SafeAreaView>
+      </RNSafeAreaView>
     );
   }
 
@@ -128,10 +129,12 @@ function RootNavigator() {
 
 export default function App() {
   return (
-    <AuthProvider>
-      <RootNavigator />
-      <PulseAlertModal />
-    </AuthProvider>
+    <SafeAreaProvider>
+      <AuthProvider>
+        <RootNavigator />
+        <PulseAlertModal />
+      </AuthProvider>
+    </SafeAreaProvider>
   );
 }
 
@@ -139,7 +142,6 @@ const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
     backgroundColor: '#060712',
-    paddingTop: Platform.OS === 'android' ? RNStatusBar.currentHeight : 0,
   },
   container: {
     flex: 1,

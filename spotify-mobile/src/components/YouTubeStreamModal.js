@@ -17,6 +17,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Clipboard from 'expo-clipboard';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { usePlayer } from '../context/PlayerContext';
 import {
   resolveYouTubeTrack,
@@ -39,6 +40,7 @@ const YOUTUBE_QUEUE_STORAGE_KEY = '@pulse_youtube_stream_queue';
 const YOUTUBE_QUEUE_INFO_SEEN_KEY = '@pulse_youtube_queue_info_seen';
 
 export const YouTubeStreamModal = () => {
+  const insets = useSafeAreaInsets();
   const {
     isYouTubeModalOpen,
     setIsYouTubeModalOpen,
@@ -492,7 +494,7 @@ export const YouTubeStreamModal = () => {
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         style={styles.modalOverlay}
       >
-        <View style={styles.modalCard}>
+        <View style={[styles.modalCard, { paddingBottom: Math.max(insets.bottom, 14) }]}>
           {/* Ambient Background Gradient */}
           <LinearGradient
             colors={['#16132A', '#0F1220', '#080912']}
@@ -1263,89 +1265,6 @@ export const YouTubeStreamModal = () => {
               </View>
             )}
           </ScrollView>
-
-          {/* Sticky Bottom Live Preview Bar (Always visible inside Streamer with Elapsed / Remaining Time) */}
-          {currentTrack && (
-            <View style={styles.stickyBottomBar}>
-              <View style={styles.stickyProgressBg}>
-                <LinearGradient
-                  colors={['#8B5CF6', '#38BDF8']}
-                  start={{ x: 0, y: 0 }}
-                  end={{ x: 1, y: 0 }}
-                  style={[
-                    styles.stickyProgressFill,
-                    {
-                      width: `${
-                        playbackDuration > 0
-                          ? Math.min(100, Math.max(0, (playbackPosition / playbackDuration) * 100))
-                          : 0
-                      }%`,
-                    },
-                  ]}
-                />
-              </View>
-
-              <View style={styles.stickyContentRow}>
-                <Image
-                  source={
-                    typeof currentTrack.image === 'string'
-                      ? { uri: currentTrack.image }
-                      : currentTrack.image?.uri
-                      ? { uri: currentTrack.image.uri }
-                      : currentTrack.image
-                  }
-                  style={styles.stickyThumb}
-                  resizeMode="cover"
-                />
-
-                <View style={styles.stickyMeta}>
-                  <Text numberOfLines={1} style={styles.stickyTitle}>
-                    {currentTrack.name}
-                  </Text>
-                  <View style={styles.stickyTimeRow}>
-                    <Text numberOfLines={1} style={styles.stickyArtist}>
-                      {currentTrack.artist || currentTrack.album || 'Pulse Stream'}
-                    </Text>
-                    <View style={styles.stickyTimePill}>
-                      <Text style={styles.stickyTimeElapsed}>
-                        {formatTime ? formatTime(playbackPosition) : '0:00'}
-                      </Text>
-                      <Text style={styles.stickyTimeDivider}>/</Text>
-                      <Text style={styles.stickyTimeRemaining}>
-                        {formatTime ? formatTime(playbackDuration || 0) : '0:00'}
-                      </Text>
-                    </View>
-                  </View>
-                </View>
-
-                {/* Quick Play/Pause Control */}
-                <TouchableOpacity
-                  onPress={togglePlayPause}
-                  style={[styles.stickyPlayBtn, isPlaying && styles.stickyPlayBtnActive]}
-                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                >
-                  <Ionicons
-                    name={isPlaying ? 'pause' : 'play'}
-                    size={16}
-                    color={isPlaying ? '#FFFFFF' : '#090A0F'}
-                    style={{ marginLeft: isPlaying ? 0 : 2 }}
-                  />
-                </TouchableOpacity>
-
-                {/* Expand Full Player */}
-                <TouchableOpacity
-                  onPress={() => {
-                    setIsYouTubeModalOpen(false);
-                    if (setIsFullPlayerOpen) setIsFullPlayerOpen(true);
-                  }}
-                  style={styles.stickyExpandBtn}
-                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                >
-                  <Ionicons name="chevron-up" size={18} color="#C084FC" />
-                </TouchableOpacity>
-              </View>
-            </View>
-          )}
         </View>
       </KeyboardAvoidingView>
     </Modal>
@@ -1767,21 +1686,21 @@ const styles = StyleSheet.create({
     padding: 16,
     marginTop: 16,
     overflow: 'hidden',
-    borderWidth: 1.2,
+    borderWidth: 1,
     position: 'relative',
   },
   resolvedCardNormal: {
-    backgroundColor: '#121626',
-    borderColor: 'rgba(255, 255, 255, 0.09)',
+    backgroundColor: '#0F1326',
+    borderColor: 'rgba(255, 255, 255, 0.08)',
   },
   resolvedCardPlaying: {
-    backgroundColor: '#16142B',
-    borderColor: 'rgba(168, 85, 247, 0.65)',
+    backgroundColor: '#121028',
+    borderColor: 'rgba(192, 132, 252, 0.35)',
     shadowColor: '#8B5CF6',
     shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.4,
-    shadowRadius: 16,
-    elevation: 8,
+    shadowOpacity: 0.3,
+    shadowRadius: 12,
+    elevation: 6,
   },
   artworkWrapper: {
     position: 'relative',
@@ -1946,12 +1865,12 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   queueCardSection: {
-    backgroundColor: '#121626',
+    backgroundColor: 'rgba(255, 255, 255, 0.03)',
     borderRadius: 18,
     padding: 14,
     marginTop: 14,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
+    borderColor: 'rgba(255, 255, 255, 0.06)',
   },
   queueHeaderRow: {
     flexDirection: 'row',
@@ -1977,7 +1896,7 @@ const styles = StyleSheet.create({
   queueItemRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#090B14',
+    backgroundColor: 'rgba(255, 255, 255, 0.02)',
     borderRadius: 12,
     padding: 8,
     marginBottom: 6,
@@ -1985,8 +1904,8 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255, 255, 255, 0.05)',
   },
   queueItemRowActive: {
-    borderColor: 'rgba(139, 92, 246, 0.55)',
-    backgroundColor: 'rgba(139, 92, 246, 0.14)',
+    borderColor: 'rgba(168, 85, 247, 0.35)',
+    backgroundColor: 'rgba(168, 85, 247, 0.1)',
   },
   queueIndexBox: {
     width: 20,
@@ -2063,7 +1982,7 @@ const styles = StyleSheet.create({
   historyRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#121626',
+    backgroundColor: 'rgba(255, 255, 255, 0.03)',
     borderRadius: 14,
     padding: 10,
     marginBottom: 8,
@@ -2071,8 +1990,8 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255, 255, 255, 0.05)',
   },
   historyRowPlaying: {
-    borderColor: 'rgba(168, 85, 247, 0.5)',
-    backgroundColor: 'rgba(139, 92, 246, 0.12)',
+    borderColor: 'rgba(168, 85, 247, 0.35)',
+    backgroundColor: 'rgba(168, 85, 247, 0.1)',
   },
   historyThumb: {
     width: 44,
@@ -2158,104 +2077,5 @@ const styles = StyleSheet.create({
     color: '#C084FC',
     fontSize: 10,
     fontWeight: '800',
-  },
-  stickyBottomBar: {
-    backgroundColor: '#0E1224',
-    borderTopWidth: 1,
-    borderColor: 'rgba(139, 92, 246, 0.3)',
-    shadowColor: '#8B5CF6',
-    shadowOffset: { width: 0, height: -4 },
-    shadowOpacity: 0.35,
-    shadowRadius: 10,
-    elevation: 12,
-  },
-  stickyProgressBg: {
-    height: 3,
-    backgroundColor: 'rgba(255, 255, 255, 0.06)',
-    width: '100%',
-  },
-  stickyProgressFill: {
-    height: '100%',
-  },
-  stickyContentRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    gap: 10,
-  },
-  stickyThumb: {
-    width: 42,
-    height: 42,
-    borderRadius: 10,
-    backgroundColor: '#090B14',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.1)',
-  },
-  stickyMeta: {
-    flex: 1,
-  },
-  stickyTitle: {
-    color: '#FFFFFF',
-    fontSize: 13,
-    fontWeight: '800',
-    marginBottom: 2,
-  },
-  stickyTimeRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  stickyArtist: {
-    color: '#94A3B8',
-    fontSize: 11,
-    fontWeight: '500',
-    flexShrink: 1,
-    maxWidth: '50%',
-  },
-  stickyTimePill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 2,
-    backgroundColor: 'rgba(56, 189, 248, 0.12)',
-    paddingHorizontal: 6,
-    paddingVertical: 1.5,
-    borderRadius: 5,
-    borderWidth: 1,
-    borderColor: 'rgba(56, 189, 248, 0.22)',
-  },
-  stickyTimeElapsed: {
-    color: '#38BDF8',
-    fontSize: 10,
-    fontWeight: '800',
-  },
-  stickyTimeDivider: {
-    color: 'rgba(255, 255, 255, 0.35)',
-    fontSize: 9,
-    fontWeight: '600',
-  },
-  stickyTimeRemaining: {
-    color: '#C084FC',
-    fontSize: 10,
-    fontWeight: '800',
-  },
-  stickyPlayBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    backgroundColor: '#FFFFFF',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  stickyPlayBtnActive: {
-    backgroundColor: '#8B5CF6',
-  },
-  stickyExpandBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: 'rgba(255, 255, 255, 0.06)',
-    justifyContent: 'center',
-    alignItems: 'center',
   },
 });

@@ -21,6 +21,8 @@ export const MiniPlayer = () => {
     togglePlayPause,
     nextTrack,
     setIsFullPlayerOpen,
+    isFullPlayerOpen,
+    isYouTubeModalOpen,
     dismissCurrentTrack,
     formatTime,
   } = usePlayer();
@@ -110,7 +112,7 @@ export const MiniPlayer = () => {
     })
   ).current;
 
-  if (!currentTrack) return null;
+  if (!currentTrack || isYouTubeModalOpen || isFullPlayerOpen) return null;
 
   const currentTrackImage = typeof currentTrack.image === 'string'
     ? { uri: currentTrack.image }
@@ -218,15 +220,15 @@ const styles = StyleSheet.create({
     marginBottom: 6,
   },
   container: {
-    backgroundColor: '#0E1226',
+    backgroundColor: '#0D1124',
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: 'rgba(168, 85, 247, 0.3)',
+    borderColor: 'rgba(255, 255, 255, 0.08)',
     overflow: 'hidden',
     shadowColor: '#8B5CF6',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.45,
-    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.35,
+    shadowRadius: 10,
     elevation: 8,
   },
   innerTouchable: {
@@ -234,7 +236,7 @@ const styles = StyleSheet.create({
   },
   progressBarBg: {
     height: 3,
-    backgroundColor: '#1E243D',
+    backgroundColor: 'rgba(255, 255, 255, 0.06)',
     width: '100%',
   },
   progressBarFill: {
@@ -252,7 +254,7 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     marginRight: 12,
     borderWidth: 1,
-    borderColor: '#3B4265',
+    borderColor: 'rgba(255, 255, 255, 0.08)',
   },
   art: {
     width: '100%',
