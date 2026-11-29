@@ -12,13 +12,27 @@ function patchYtdl(baseDir) {
   if (fs.existsSync(workerPath)) {
     let content = fs.readFileSync(workerPath, 'utf8');
 
-    // Add addOnDisposeCallback stub
-    if (!content.includes('addOnDisposeCallback')) {
-      const target = 'var document = Object.create(null), navigator = Object.create(null), self = globalThis, window = globalThis;';
-      const replacement = 'var document = { addOnDisposeCallback: function() {} }, navigator = Object.create(null), self = globalThis, window = globalThis;\nglobalThis.addOnDisposeCallback = function() {};';
-      if (content.includes(target)) {
-        content = content.replace(target, replacement);
+    // Add Object.prototype.addOnDisposeCallback & dispose stubs so no YouTube closure object ever throws
+    if (!content.includes('Object.prototype.addOnDisposeCallback')) {
+      if (content.includes('globalThis.addOnDisposeCallback = function() {};')) {
+        content = content.replace(
+          'globalThis.addOnDisposeCallback = function() {};',
+          'globalThis.addOnDisposeCallback = function() {};\nObject.prototype.addOnDisposeCallback = function() {};\nObject.prototype.dispose = function() {};'
+        );
         patchedCount++;
+      } else {
+        const target = 'var document = Object.create(null), navigator = Object.create(null), self = globalThis, window = globalThis;';
+        const replacement = 'var document = { addOnDisposeCallback: function() {} }, navigator = Object.create(null), self = globalThis, window = globalThis;\nObject.prototype.addOnDisposeCallback = function() {};\nObject.prototype.dispose = function() {};\nglobalThis.addOnDisposeCallback = function() {};';
+        if (content.includes(target)) {
+          content = content.replace(target, replacement);
+          patchedCount++;
+        } else if (content.includes('var document = Object.create(null)')) {
+          content = content.replace(
+            'var document = Object.create(null)',
+            'var document = { addOnDisposeCallback: function() {} }; Object.prototype.addOnDisposeCallback = function() {}; Object.prototype.dispose = function() {}; globalThis.addOnDisposeCallback = function() {}; var _unused = Object.create(null)'
+          );
+          patchedCount++;
+        }
       }
     }
 

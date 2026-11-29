@@ -22,6 +22,9 @@ const port = process.env.PORT || 4000;
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
+// Trust proxy for Render / Cloudflare SSL termination
+app.set('trust proxy', 1);
+
 // Automatic Comprehensive Self-Patch for @distube/ytdl-core on Render & local servers
 try {
     const candidateDirs = [
@@ -38,18 +41,26 @@ try {
             let content = fs.readFileSync(workerPath, 'utf8');
             let modified = false;
 
-            if (!content.includes('addOnDisposeCallback')) {
-                const target = 'var document = Object.create(null), navigator = Object.create(null), self = globalThis, window = globalThis;';
-                const replacement = 'var document = { addOnDisposeCallback: function() {} }, navigator = Object.create(null), self = globalThis, window = globalThis;\nglobalThis.addOnDisposeCallback = function() {};';
-                if (content.includes(target)) {
-                    content = content.replace(target, replacement);
-                    modified = true;
-                } else if (content.includes('var document = Object.create(null)')) {
+            if (!content.includes('Object.prototype.addOnDisposeCallback')) {
+                if (content.includes('globalThis.addOnDisposeCallback = function() {};')) {
                     content = content.replace(
-                        'var document = Object.create(null)',
-                        'var document = { addOnDisposeCallback: function() {} }; globalThis.addOnDisposeCallback = function() {}; var _unused = Object.create(null)'
+                        'globalThis.addOnDisposeCallback = function() {};',
+                        'globalThis.addOnDisposeCallback = function() {};\nObject.prototype.addOnDisposeCallback = function() {};\nObject.prototype.dispose = function() {};'
                     );
                     modified = true;
+                } else {
+                    const target = 'var document = Object.create(null), navigator = Object.create(null), self = globalThis, window = globalThis;';
+                    const replacement = 'var document = { addOnDisposeCallback: function() {} }, navigator = Object.create(null), self = globalThis, window = globalThis;\nObject.prototype.addOnDisposeCallback = function() {};\nObject.prototype.dispose = function() {};\nglobalThis.addOnDisposeCallback = function() {};';
+                    if (content.includes(target)) {
+                        content = content.replace(target, replacement);
+                        modified = true;
+                    } else if (content.includes('var document = Object.create(null)')) {
+                        content = content.replace(
+                            'var document = Object.create(null)',
+                            'var document = { addOnDisposeCallback: function() {} }; Object.prototype.addOnDisposeCallback = function() {}; Object.prototype.dispose = function() {}; globalThis.addOnDisposeCallback = function() {}; var _unused = Object.create(null)'
+                        );
+                        modified = true;
+                    }
                 }
             }
 
@@ -60,7 +71,7 @@ try {
 
             if (modified) {
                 fs.writeFileSync(workerPath, content, 'utf8');
-                console.log(`⚡ [Startup] Patched worker.js (addOnDisposeCallback + TIMEOUT_MS=15s) at ${workerPath}`);
+                console.log(`⚡ [Startup] Patched worker.js (Object.prototype.addOnDisposeCallback + TIMEOUT_MS=15s) at ${workerPath}`);
             }
         }
 

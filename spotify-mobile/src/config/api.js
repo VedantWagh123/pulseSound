@@ -442,13 +442,18 @@ export const normalizeBackendSong = (song, index = 0) => {
     '';
 
   const isYt = Boolean(song.isStreamingTrack || song.isYoutubeSong || ytVideoId || rawId.startsWith('yt-'));
-  const host = cachedWorkingHost || 'http://10.13.120.4:4000';
+  const isDev = typeof __DEV__ !== 'undefined' ? Boolean(__DEV__) : false;
+  const defaultHost = isDev ? 'http://10.13.120.4:4000' : 'https://pulsesound.onrender.com';
+  const host = cachedWorkingHost || defaultHost;
 
   let proxyUrl = song.proxyStreamUrl;
   if (!proxyUrl && ytVideoId) {
     proxyUrl = `${host}/api/youtube/stream/${ytVideoId}`;
   } else if (proxyUrl && proxyUrl.includes('localhost') && Platform.OS === 'android') {
     proxyUrl = proxyUrl.replace('localhost:4000', host.replace(/https?:\/\//, ''));
+  }
+  if (proxyUrl && proxyUrl.includes('onrender.com') && proxyUrl.startsWith('http://')) {
+    proxyUrl = proxyUrl.replace('http://', 'https://');
   }
 
   // For YouTube tracks, prefer the proxy stream URL because Google Video direct URLs are IP-locked

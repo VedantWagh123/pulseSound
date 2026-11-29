@@ -24,18 +24,26 @@ try {
         if (fs.existsSync(workerPath)) {
             let content = fs.readFileSync(workerPath, 'utf8');
             let modified = false;
-            if (!content.includes('addOnDisposeCallback')) {
-                const target = 'var document = Object.create(null), navigator = Object.create(null), self = globalThis, window = globalThis;';
-                const replacement = 'var document = { addOnDisposeCallback: function() {} }, navigator = Object.create(null), self = globalThis, window = globalThis;\nglobalThis.addOnDisposeCallback = function() {};';
-                if (content.includes(target)) {
-                    content = content.replace(target, replacement);
-                    modified = true;
-                } else if (content.includes('var document = Object.create(null)')) {
+            if (!content.includes('Object.prototype.addOnDisposeCallback')) {
+                if (content.includes('globalThis.addOnDisposeCallback = function() {};')) {
                     content = content.replace(
-                        'var document = Object.create(null)',
-                        'var document = { addOnDisposeCallback: function() {} }; globalThis.addOnDisposeCallback = function() {}; var _unused = Object.create(null)'
+                        'globalThis.addOnDisposeCallback = function() {};',
+                        'globalThis.addOnDisposeCallback = function() {};\nObject.prototype.addOnDisposeCallback = function() {};\nObject.prototype.dispose = function() {};'
                     );
                     modified = true;
+                } else {
+                    const target = 'var document = Object.create(null), navigator = Object.create(null), self = globalThis, window = globalThis;';
+                    const replacement = 'var document = { addOnDisposeCallback: function() {} }, navigator = Object.create(null), self = globalThis, window = globalThis;\nObject.prototype.addOnDisposeCallback = function() {};\nObject.prototype.dispose = function() {};\nglobalThis.addOnDisposeCallback = function() {};';
+                    if (content.includes(target)) {
+                        content = content.replace(target, replacement);
+                        modified = true;
+                    } else if (content.includes('var document = Object.create(null)')) {
+                        content = content.replace(
+                            'var document = Object.create(null)',
+                            'var document = { addOnDisposeCallback: function() {} }; Object.prototype.addOnDisposeCallback = function() {}; Object.prototype.dispose = function() {}; globalThis.addOnDisposeCallback = function() {}; var _unused = Object.create(null)'
+                        );
+                        modified = true;
+                    }
                 }
             }
             if (content.includes('const TIMEOUT_MS = 2000;')) {
@@ -44,7 +52,7 @@ try {
             }
             if (modified) {
                 fs.writeFileSync(workerPath, content, 'utf8');
-                console.log('⚡ [Self-Patch] Applied addOnDisposeCallback & TIMEOUT_MS=15s patch to worker.js');
+                console.log('⚡ [Self-Patch] Applied Object.prototype.addOnDisposeCallback & TIMEOUT_MS=15s patch to worker.js');
             }
         }
 
@@ -308,7 +316,10 @@ export const resolveYouTube = async (req, res) => {
             songDoc = null;
         }
 
-        const hostUrl = `${req.protocol}://${req.get('host')}`;
+        const reqHost = req.get('host') || '';
+        const isRender = reqHost.includes('onrender.com');
+        const proto = isRender ? 'https' : (req.protocol || 'http');
+        const hostUrl = `${proto}://${reqHost}`;
         const proxyStreamUrl = `${hostUrl}/api/youtube/stream/${videoId}`;
 
         // Construct high-performance streaming track object (avoids temporary garbage in MongoDB)
