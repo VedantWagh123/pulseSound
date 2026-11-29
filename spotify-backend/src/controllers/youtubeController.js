@@ -7,6 +7,7 @@ import playlistModel from '../models/playlistModel.js';
 import { uploadVideoFast } from './songController.js';
 import { fileURLToPath } from 'url';
 import path from 'path';
+import ytDlp from 'yt-dlp-exec';
 
 // Runtime Self-Patch: Guarantees @distube/ytdl-core player solver never crashes with addOnDisposeCallback or deadline timeouts on cloud/Render
 try {
@@ -115,22 +116,106 @@ export const prefetchInitialChunk = async (videoId, streamUrl) => {
     }
 };
 
+// yt-dlp based resolver — works on Render cloud (bypasses all YouTube IP blocks)
+// Returns a ytdl-core compatible info object so rest of the code stays unchanged
+const resolveWithYtDlp = async (videoId) => {
+    const url = `https://www.youtube.com/watch?v=${videoId}`;
+    const data = await ytDlp(url, {
+        dumpSingleJson: true,
+        noWarnings: true,
+        noCheckCertificates: true,
+        youtubeSkipDashManifest: true,
+        format: 'bestaudio[ext=m4a]/bestaudio/best',
+    });
+
+    // Build a ytdl-core compatible info object
+    const formats = [];
+
+    // Primary selected format
+    if (data.url) {
+        formats.push({
+            url: data.url,
+            itag: data.format_id ? parseInt(data.format_id) || 140 : 140,
+            mimeType: data.ext === 'm4a' ? 'audio/mp4; codecs="mp4a.40.2"' : 'audio/webm; codecs="opus"',
+            hasAudio: true,
+            hasVideo: false,
+            container: data.ext === 'm4a' ? 'mp4' : 'webm',
+            audioBitrate: data.abr || data.tbr || 128,
+            contentLength: String(data.filesize || data.filesize_approx || 0),
+        });
+    }
+
+    // Also add all audio-only formats
+    if (data.formats) {
+        for (const f of data.formats) {
+            if (f.acodec && f.acodec !== 'none' && f.vcodec === 'none' && f.url) {
+                formats.push({
+                    url: f.url,
+                    itag: parseInt(f.format_id) || 0,
+                    mimeType: f.ext === 'm4a' ? 'audio/mp4; codecs="mp4a.40.2"' : 'audio/webm; codecs="opus"',
+                    hasAudio: true,
+                    hasVideo: false,
+                    container: f.ext === 'm4a' ? 'mp4' : 'webm',
+                    audioBitrate: f.abr || f.tbr || 128,
+                    contentLength: String(f.filesize || f.filesize_approx || 0),
+                });
+            }
+        }
+    }
+
+    if (formats.length === 0) {
+        throw new Error('yt-dlp: No playable audio formats found');
+    }
+
+    const thumbnailUrl = data.thumbnail ||
+        (data.thumbnails && data.thumbnails[data.thumbnails.length - 1]?.url) ||
+        `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
+
+    return {
+        videoDetails: {
+            title: data.title || 'YouTube Track',
+            author: { name: data.uploader || data.channel || 'YouTube Artist' },
+            thumbnails: [{ url: thumbnailUrl }],
+            lengthSeconds: String(data.duration || 180),
+            videoId,
+            category: data.categories?.[0] || '',
+            categoryId: '',
+            description: (data.description || '').slice(0, 180),
+        },
+        formats,
+    };
+};
+
 // Helper to fetch YouTube video info safely and quickly across cloud environments & local PC
+// PRIMARY: yt-dlp (works on Render cloud) → FALLBACK: @distube/ytdl-core (local dev)
 export const fetchYouTubeInfo = async (videoId) => {
     const cookie = process.env.YOUTUBE_COOKIE || undefined;
 
-    // 1. Fast Primary Ytdl with WebEmbedded & Tv clients (bypasses datacenter 403 blocks)
+    // 1. PRIMARY: yt-dlp — works on ALL environments including Render cloud datacenter IPs
+    try {
+        console.log(`[YouTube Resolver] yt-dlp primary for ${videoId}`);
+        const info = await resolveWithYtDlp(videoId);
+        if (info && Array.isArray(info.formats) && info.formats.length > 0) {
+            console.log(`[YouTube Resolver] yt-dlp success: ${info.formats.length} formats found`);
+            return info;
+        }
+    } catch (ytDlpErr) {
+        console.warn(`[YouTube Resolver] yt-dlp failed for ${videoId}:`, ytDlpErr.message);
+    }
+
+    // 2. FALLBACK: @distube/ytdl-core with WebEmbedded & Tv clients (works on residential IPs)
     try {
         const ytdl = getPrimaryYtdl();
         const info = await ytdl.getInfo(videoId);
         if (info && Array.isArray(info.formats) && info.formats.length > 0) {
+            console.log(`[YouTube Resolver] ytdl-core fallback success for ${videoId}`);
             return info;
         }
     } catch (err) {
-        console.warn(`[YouTube Resolver] Primary note for ${videoId}:`, err.message);
+        console.warn(`[YouTube Resolver] ytdl-core primary note for ${videoId}:`, err.message);
     }
 
-    // 2. Fallback with Tv client
+    // 3. LAST RESORT: Tv client
     try {
         const tvYtdl = new Ytdl({ clients: [Client.Tv], timeoutMs: 8000, cookie });
         const info = await tvYtdl.getInfo(videoId);
@@ -141,7 +226,7 @@ export const fetchYouTubeInfo = async (videoId) => {
         console.warn(`[YouTube Resolver] Tv fallback note for ${videoId}:`, fallbackErr.message);
     }
 
-    // 3. Fallback with fresh WebEmbedded instance
+    // 4. Final fallback: WebEmbedded
     const finalYtdl = new Ytdl({ clients: [Client.WebEmbedded], timeoutMs: 8000, cookie });
     return await finalYtdl.getInfo(videoId);
 };
@@ -551,8 +636,31 @@ export const proxyStream = async (req, res) => {
             return bodyStream.pipe(res);
         }
 
-        // SECONDARY ULTIMATE FALLBACK: If direct CDN link blocked, stream directly through ytdl.download
-        console.log(`[ProxyStream] CDN stream unavailable for ${videoId}, activating ytdl.download pipeline...`);
+        // SECONDARY ULTIMATE FALLBACK: If direct CDN link blocked, try yt-dlp again for fresh URL
+        console.log(`[ProxyStream] CDN stream unavailable for ${videoId}, trying yt-dlp fresh resolve...`);
+        try {
+            const freshInfo = await resolveWithYtDlp(videoId);
+            const freshFmt = freshInfo?.formats?.[0];
+            if (freshFmt?.url) {
+                streamCache.set(videoId, { url: freshFmt.url, details: {}, timestamp: Date.now() });
+                const freshUpstream = await fetch(freshFmt.url, { headers });
+                if (freshUpstream.ok && freshUpstream.body) {
+                    res.status(freshUpstream.status || 200);
+                    for (const [key, val] of freshUpstream.headers.entries()) {
+                        if (['content-range', 'content-length', 'content-type', 'accept-ranges'].includes(key.toLowerCase())) {
+                            res.setHeader(key, val);
+                        }
+                    }
+                    const freshBody = Readable.fromWeb(freshUpstream.body);
+                    req.on('close', () => { try { freshBody.destroy(); } catch (_) {} });
+                    return freshBody.pipe(res);
+                }
+            }
+        } catch (ytDlpErr) {
+            console.error(`[ProxyStream] yt-dlp fallback failed for ${videoId}:`, ytDlpErr.message);
+        }
+
+        // LAST RESORT: Stream through ytdl.download (only works on residential IPs)
         try {
             const ytdl = new Ytdl({ timeoutMs: 15000, cookie: process.env.YOUTUBE_COOKIE || undefined });
             const dlStream = ytdl.download(videoId, {

@@ -22,6 +22,8 @@
     "jsonwebtoken": "^9.0.3",
     "mongoose": "^8.3.4",
     "multer": "^1.4.5-lts.1",
-    "nodemon": "^3.1.0"
+    "nodemon": "^3.1.0",
+    "youtubei.js": "^18.3.0",
+    "yt-dlp-exec": "^1.0.2"
   }
 }
