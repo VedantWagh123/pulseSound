@@ -19,7 +19,7 @@ let primaryYtdl = null;
 const getPrimaryYtdl = () => {
     if (!primaryYtdl) {
         primaryYtdl = new Ytdl({
-            timeoutMs: 8000,
+            timeoutMs: 4500,
             cookie: process.env.YOUTUBE_COOKIE || undefined,
         });
     }
@@ -68,7 +68,7 @@ export const fetchYouTubeInfo = async (videoId) => {
 
     // 2. Fallback with fresh instance if decipher token changed
     try {
-        primaryYtdl = new Ytdl({ timeoutMs: 9000, cookie });
+        primaryYtdl = new Ytdl({ timeoutMs: 4000, cookie });
         const info = await primaryYtdl.getInfo(videoId);
         if (info && Array.isArray(info.formats) && info.formats.length > 0) {
             return info;
@@ -81,7 +81,7 @@ export const fetchYouTubeInfo = async (videoId) => {
     try {
         const ytdlEmbedded = new Ytdl({
             clients: [Client.WebEmbedded, Client.WebCreator],
-            timeoutMs: 10000,
+            timeoutMs: 4500,
             cookie,
         });
         const info = await ytdlEmbedded.getInfo(videoId);
@@ -91,7 +91,7 @@ export const fetchYouTubeInfo = async (videoId) => {
     } catch (_) {}
 
     // Final attempt
-    const ytdlFinal = new Ytdl({ timeoutMs: 12000, cookie });
+    const ytdlFinal = new Ytdl({ timeoutMs: 5000, cookie });
     return await ytdlFinal.getInfo(videoId);
 };
 
@@ -242,8 +242,16 @@ export const resolveYouTube = async (req, res) => {
             }
         }
 
-        // Check if track was already saved in MongoDB (e.g. from an admin import)
-        let songDoc = await songModel.findOne({ youtubeVideoId: videoId });
+        // Check if track was already saved in MongoDB (non-blocking 600ms check so live stream never waits on DB)
+        let songDoc = null;
+        try {
+            songDoc = await Promise.race([
+                songModel.findOne({ youtubeVideoId: videoId }).lean(),
+                new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 600)),
+            ]);
+        } catch (_) {
+            songDoc = null;
+        }
 
         const hostUrl = `${req.protocol}://${req.get('host')}`;
         const proxyStreamUrl = `${hostUrl}/api/youtube/stream/${videoId}`;

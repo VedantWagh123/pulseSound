@@ -25,8 +25,14 @@ export const AuthProvider = ({ children }) => {
 
         if (savedUserJson && savedToken) {
           const parsedUser = JSON.parse(savedUserJson);
-          setCurrentUser(parsedUser);
-          setToken(savedToken);
+          if (parsedUser) {
+            // Ensure existing logged-in users don't get forced back to onboarding
+            if (parsedUser.hasCompletedOnboarding === undefined) {
+              parsedUser.hasCompletedOnboarding = true;
+            }
+            setCurrentUser(parsedUser);
+            setToken(savedToken);
+          }
         }
       } catch (err) {
         console.log('Session restore note:', err?.message);
@@ -66,18 +72,21 @@ export const AuthProvider = ({ children }) => {
     }
   };
 
-  // Login User (Testing Mode: triggers survey on every login)
+  // Login User - Fully preserves user session and onboarding status
   const login = async (email, password) => {
     try {
       const res = await postAuthRequest('/api/user/login', { email, password });
       if (res && res.success) {
-        // In testing mode: Set hasCompletedOnboarding to false on login so the user can test the survey anytime!
-        const userForTesting = {
+        // Correctly preserve user's onboarding completion status from backend
+        const authenticatedUser = {
           ...res.user,
-          hasCompletedOnboarding: false,
+          hasCompletedOnboarding:
+            res.user.hasCompletedOnboarding !== undefined
+              ? Boolean(res.user.hasCompletedOnboarding)
+              : true,
         };
-        await saveSession(userForTesting, res.token);
-        return { success: true, user: userForTesting };
+        await saveSession(authenticatedUser, res.token);
+        return { success: true, user: authenticatedUser };
       }
       return { success: false, message: res?.message || 'Login failed' };
     } catch (err) {

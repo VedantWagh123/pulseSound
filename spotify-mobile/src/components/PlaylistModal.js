@@ -35,6 +35,9 @@ export const PlaylistModal = () => {
     deletePlaylist,
     addSongToPlaylist,
     downloadPlaylistPacks,
+    customSongsMetadata,
+    likedSongsMetadata,
+    downloadedSongs,
   } = usePlayer();
 
   const { width } = useWindowDimensions();
@@ -62,7 +65,14 @@ export const PlaylistModal = () => {
     }
   } else if (Array.isArray(selectedPlaylist.songIds) && selectedPlaylist.songIds.length > 0) {
     const targetIds = selectedPlaylist.songIds.map((id) => String(id));
-    rawSongList = songs.filter((s) => !isMockOrLegacySong(s) && targetIds.includes(String(s.id || s._id)));
+    rawSongList = targetIds.map((id) => {
+      const match = songs.find((s) => !isMockOrLegacySong(s) && String(s.id || s._id) === id);
+      if (match) return match;
+      if (customSongsMetadata && customSongsMetadata[id]) return customSongsMetadata[id];
+      if (likedSongsMetadata && likedSongsMetadata[id]) return likedSongsMetadata[id];
+      if (downloadedSongs && downloadedSongs[id]) return downloadedSongs[id];
+      return null;
+    }).filter(Boolean);
   }
 
   // Ensure every song has up-to-date image, video, streamUrl from global synced songs and is not dead
@@ -75,7 +85,7 @@ export const PlaylistModal = () => {
     const match = songs.find(
       (s) => String(s._id || s.id) === String(psId) ||
         (s.name && ps.name && s.name.trim().toLowerCase() === ps.name.trim().toLowerCase())
-    );
+    ) || (customSongsMetadata && customSongsMetadata[String(psId)]);
     return {
       ...(match || {}),
       ...(typeof ps === 'object' ? ps : {}),

@@ -11,6 +11,9 @@ web-build/
 *.pem
 .env*.local
 *.tsbuildinfo
-/ios
-/android
+ios/
+android/
+ios
+android
+*.apk
 

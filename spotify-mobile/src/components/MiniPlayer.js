@@ -12,7 +12,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { usePlayer } from '../context/PlayerContext';
 
-export const MiniPlayer = () => {
+export const MiniPlayer = ({ insideModal = false }) => {
   const {
     currentTrack,
     isPlaying,
@@ -112,7 +112,9 @@ export const MiniPlayer = () => {
     })
   ).current;
 
-  if (!currentTrack || isYouTubeModalOpen || isFullPlayerOpen) return null;
+  if (!currentTrack || isFullPlayerOpen) return null;
+  if (!insideModal && isYouTubeModalOpen) return null;
+  if (insideModal && !isYouTubeModalOpen) return null;
 
   const currentTrackImage = typeof currentTrack.image === 'string'
     ? { uri: currentTrack.image }
@@ -126,7 +128,7 @@ export const MiniPlayer = () => {
       : 0;
 
   return (
-    <View style={styles.wrapper}>
+    <View style={[styles.wrapper, insideModal && styles.wrapperInsideModal]}>
       <Animated.View
         {...panResponder.panHandlers}
         style={[
@@ -218,6 +220,11 @@ const styles = StyleSheet.create({
   wrapper: {
     paddingHorizontal: 12,
     marginBottom: 6,
+  },
+  wrapperInsideModal: {
+    paddingHorizontal: 14,
+    marginBottom: 8,
+    marginTop: 4,
   },
   container: {
     backgroundColor: '#0D1124',

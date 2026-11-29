@@ -97,7 +97,17 @@ app.use("/api/playlist", playlistRouter);
 app.use("/api/recognition", recognitionRouter);
 app.use("/api/youtube", youtubeRouter);
 
-// Health check endpoint
+// Health check & lightweight Keep-Alive endpoint (for cron-job.org / uptime monitoring)
+app.get(['/api/health', '/ping'], (req, res) => {
+    res.status(200).json({
+        status: 'OK',
+        uptime: Math.floor(process.uptime()),
+        timestamp: new Date().toISOString(),
+        service: 'Pulse Sound API (Keep-Alive Active)',
+        mongoConnected: mongoose.connection.readyState === 1,
+    });
+});
+
 app.get("/", (req, res) => {
     res.json({
         status: "Online",
@@ -142,4 +152,28 @@ process.on('unhandledRejection', (reason) => {
 
 app.listen(port, () => {
     console.log(`🚀 Pulse Sound Server running on port ${port} (http://localhost:${port})`);
+
+    // ─── Automated Render Free-Tier Keep-Alive Heartbeat ──────────────────────────
+    // Render free-tier web services go to sleep after 15 minutes of inactivity.
+    // This recurring pinger keeps the server warm and awake 24/7 so users get instant response.
+    const RENDER_PUBLIC_URL = process.env.RENDER_EXTERNAL_URL || 'https://pulsesound.onrender.com';
+    const KEEP_ALIVE_INTERVAL = 10 * 60 * 1000; // 10 minutes
+
+    const pingHeartbeat = async () => {
+        try {
+            const targetUrl = `${RENDER_PUBLIC_URL}/api/health`;
+            const res = await fetch(targetUrl, {
+                headers: { 'User-Agent': 'PulseSound-KeepAlive-Worker/1.0' }
+            });
+            if (res.ok) {
+                console.log(`💓 [Render Keep-Alive] Heartbeat ping OK at ${new Date().toLocaleTimeString()} -> ${targetUrl}`);
+            }
+        } catch (err) {
+            console.log(`⚠️ [Render Keep-Alive] Ping notice: ${err.message}`);
+        }
+    };
+
+    // First ping after 45 seconds, then recurring every 10 minutes
+    setTimeout(pingHeartbeat, 45000);
+    setInterval(pingHeartbeat, KEEP_ALIVE_INTERVAL);
 });

@@ -85,7 +85,7 @@ export const InAppNotificationBanner = () => {
       pointerEvents="box-none"
     >
       <TouchableOpacity
-        style={[styles.bannerCard, { borderColor: accentColor }]}
+        style={styles.bannerCard}
         activeOpacity={0.9}
         onPress={handleBannerPress}
       >
@@ -94,7 +94,7 @@ export const InAppNotificationBanner = () => {
           {imageSource ? (
             <Image source={imageSource} style={styles.songImage} resizeMode="cover" />
           ) : (
-            <View style={[styles.iconWrap, { backgroundColor: `${accentColor}25` }]}>
+            <View style={[styles.iconWrap, { backgroundColor: `${accentColor}20` }]}>
               <Ionicons name={iconName} size={20} color={accentColor} />
             </View>
           )}
@@ -106,7 +106,9 @@ export const InAppNotificationBanner = () => {
         {/* Center: Details */}
         <View style={styles.textWrap}>
           <View style={styles.topRow}>
-            <Text style={[styles.badgeText, { color: accentColor }]}>{badgeText}</Text>
+            <View style={[styles.badgePill, { backgroundColor: `${accentColor}16` }]}>
+              <Text style={[styles.badgeText, { color: accentColor }]}>{badgeText}</Text>
+            </View>
             <Text style={styles.timeText}>Just now</Text>
           </View>
           <Text numberOfLines={1} style={styles.titleText}>
@@ -142,40 +144,44 @@ const styles = StyleSheet.create({
   bannerCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(15, 18, 30, 0.96)',
-    borderRadius: 16,
+    backgroundColor: 'rgba(13, 16, 28, 0.96)',
+    borderRadius: 18,
     paddingVertical: 10,
     paddingHorizontal: 12,
-    borderWidth: 1.2,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
     shadowColor: '#000',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.45,
-    shadowRadius: 10,
-    elevation: 12,
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.48,
+    shadowRadius: 12,
+    elevation: 14,
   },
   imageWrap: {
-    width: 42,
-    height: 42,
-    borderRadius: 8,
+    width: 44,
+    height: 44,
+    borderRadius: 10,
     position: 'relative',
     marginRight: 11,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+    overflow: 'hidden',
   },
   songImage: {
-    width: 42,
-    height: 42,
-    borderRadius: 8,
+    width: '100%',
+    height: '100%',
+    borderRadius: 10,
   },
   iconWrap: {
-    width: 42,
-    height: 42,
-    borderRadius: 8,
+    width: '100%',
+    height: '100%',
+    borderRadius: 10,
     justifyContent: 'center',
     alignItems: 'center',
   },
   iconBadge: {
     position: 'absolute',
-    bottom: -2,
-    right: -2,
+    bottom: -1,
+    right: -1,
     width: 16,
     height: 16,
     borderRadius: 8,
@@ -192,10 +198,15 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 2,
+    marginBottom: 3,
+  },
+  badgePill: {
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 6,
   },
   badgeText: {
-    fontSize: 9.5,
+    fontSize: 9,
     fontWeight: '800',
     letterSpacing: 0.5,
   },
@@ -220,7 +231,7 @@ const styles = StyleSheet.create({
     width: 26,
     height: 26,
     borderRadius: 13,
-    backgroundColor: 'rgba(255, 255, 255, 0.06)',
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
     justifyContent: 'center',
     alignItems: 'center',
   },

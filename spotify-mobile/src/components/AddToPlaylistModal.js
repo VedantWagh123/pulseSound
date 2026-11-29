@@ -47,8 +47,10 @@ export const AddToPlaylistModal = () => {
 
   if (!addToPlaylistSong) return null;
 
+  const targetSongId = addToPlaylistSong.id || addToPlaylistSong._id;
+
   const handleToggle = (playlist) => {
-    const wasAdded = toggleSongInPlaylist(playlist.id, addToPlaylistSong.id);
+    const wasAdded = toggleSongInPlaylist(playlist.id, targetSongId, addToPlaylistSong);
     if (wasAdded) {
       showToast(`Added to "${playlist.name}" 🎵`);
     } else {
@@ -61,7 +63,7 @@ export const AddToPlaylistModal = () => {
       showToast('Please enter a playlist name');
       return;
     }
-    const created = createPlaylist(newPlaylistName.trim(), addToPlaylistSong.id);
+    const created = createPlaylist(newPlaylistName.trim(), targetSongId, addToPlaylistSong);
     setNewPlaylistName('');
     setIsCreatingNew(false);
     showToast(`Created & added to "${created.name}" 🚀`);
@@ -182,7 +184,7 @@ export const AddToPlaylistModal = () => {
               </View>
             ) : (
               playlists.map((pl) => {
-                const isAdded = pl.songIds.includes(addToPlaylistSong.id);
+                const isAdded = pl.songIds.includes(targetSongId);
                 return (
                   <TouchableOpacity
                     key={pl.id}

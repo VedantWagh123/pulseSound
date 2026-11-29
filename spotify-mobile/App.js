@@ -63,13 +63,13 @@ function MainAppContent() {
         {/* Overlay Modals */}
         <AlbumModal />
         <ProfileModal />
-        <AddToPlaylistModal />
         <PlaylistModal />
         <EqualizerModal />
         <NotificationModal />
         <FullPlayerModal />
         <PulseFindModal />
         <YouTubeStreamModal />
+        <AddToPlaylistModal />
       </View>
     </RNSafeAreaView>
   );

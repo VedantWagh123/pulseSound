@@ -4,6 +4,7 @@
   "main": "server.js",
   "type": "module",
   "scripts": {
+    "postinstall": "node patch-ytdl.cjs",
     "start": "node server.js",
     "server": "nodemon server.js",
     "dev": "nodemon server.js"

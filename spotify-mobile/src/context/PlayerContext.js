@@ -5,6 +5,7 @@ import { albumsData } from '../assets/assets';
 import { Asset } from 'expo-asset';
 import { createAudioPlayer, setAudioModeAsync } from 'expo-audio';
 import { fetchLiveBackendData, deduplicateSongs, isMockOrLegacySong, startKeepAlive, resolveYouTubeTrack, getYouTubeProxyStreamUrl, extractYouTubeVideoId } from '../config/api';
+import { useAuth } from './AuthContext';
 import {
   getStoredDownloads,
   reconcileDownloads,
@@ -347,10 +348,20 @@ export const PlayerProvider = ({ children }) => {
   const [isSyncingBackend, setIsSyncingBackend] = useState(false);
   const [backendStatus, setBackendStatus] = useState('offline');
 
+  const auth = typeof useAuth === 'function' ? useAuth() : null;
+  const currentUser = auth?.currentUser;
+  const userKey = currentUser
+    ? String(currentUser._id || currentUser.id || currentUser.email || 'guest')
+    : 'guest';
+
   // Playlists & Liked Songs Real-time State
   const [likedSongIds, setLikedSongIds] = useState([]);
   const [likedSongsMetadata, setLikedSongsMetadata] = useState({});
   const [playlists, setPlaylists] = useState([]);
+  const [customSongsMetadata, setCustomSongsMetadata] = useState({});
+  const customSongsMetadataRef = useRef({});
+  customSongsMetadataRef.current = customSongsMetadata;
+  const clearedYouTubeSongIdsRef = useRef(new Set());
   const [selectedPlaylist, setSelectedPlaylist] = useState(null);
   const [addToPlaylistSong, setAddToPlaylistSong] = useState(null);
 
@@ -411,6 +422,34 @@ export const PlayerProvider = ({ children }) => {
           const parsed = JSON.parse(rawMeta);
           if (parsed && typeof parsed === 'object') {
             setLikedSongsMetadata(parsed);
+          }
+        }
+      } catch (_) { }
+
+      try {
+        const userPlKey = `@pulse_sound_user_playlists_${userKey}`;
+        let rawUserPlaylists = await AsyncStorage.getItem(userPlKey);
+        if (!rawUserPlaylists) {
+          rawUserPlaylists = await AsyncStorage.getItem('@pulse_sound_user_playlists');
+        }
+        if (rawUserPlaylists) {
+          const parsedPl = JSON.parse(rawUserPlaylists);
+          if (Array.isArray(parsedPl) && parsedPl.length > 0) {
+            setPlaylists(parsedPl);
+          }
+        }
+      } catch (_) { }
+
+      try {
+        const userSongsKey = `@pulse_sound_custom_songs_${userKey}`;
+        let rawCustomSongs = await AsyncStorage.getItem(userSongsKey);
+        if (!rawCustomSongs) {
+          rawCustomSongs = await AsyncStorage.getItem('@pulse_sound_custom_songs');
+        }
+        if (rawCustomSongs) {
+          const parsed = JSON.parse(rawCustomSongs);
+          if (parsed && typeof parsed === 'object') {
+            setCustomSongsMetadata(parsed);
           }
         }
       } catch (_) { }
@@ -500,6 +539,48 @@ export const PlayerProvider = ({ children }) => {
     };
     loadPersistedState();
   }, []);
+
+  // Synchronize user playlists and custom songs whenever authenticated user switches or logs in
+  useEffect(() => {
+    const syncUserPlaylistsOnUserChange = async () => {
+      try {
+        const userPlKey = `@pulse_sound_user_playlists_${userKey}`;
+        let rawUserPlaylists = await AsyncStorage.getItem(userPlKey);
+        if (!rawUserPlaylists && userKey !== 'guest') {
+          rawUserPlaylists = await AsyncStorage.getItem('@pulse_sound_user_playlists');
+          if (rawUserPlaylists) {
+            AsyncStorage.setItem(userPlKey, rawUserPlaylists).catch(() => {});
+          }
+        }
+        if (rawUserPlaylists) {
+          const parsedPl = JSON.parse(rawUserPlaylists);
+          if (Array.isArray(parsedPl)) {
+            setPlaylists(parsedPl);
+          }
+        } else {
+          setPlaylists([]);
+        }
+      } catch (_) { }
+
+      try {
+        const userSongsKey = `@pulse_sound_custom_songs_${userKey}`;
+        let rawCustomSongs = await AsyncStorage.getItem(userSongsKey);
+        if (!rawCustomSongs && userKey !== 'guest') {
+          rawCustomSongs = await AsyncStorage.getItem('@pulse_sound_custom_songs');
+        }
+        if (rawCustomSongs) {
+          const parsed = JSON.parse(rawCustomSongs);
+          if (parsed && typeof parsed === 'object') {
+            setCustomSongsMetadata(parsed);
+          }
+        } else {
+          setCustomSongsMetadata({});
+        }
+      } catch (_) { }
+    };
+
+    syncUserPlaylistsOnUserChange();
+  }, [userKey]);
 
   const lastToastRef = useRef({ text: '', time: 0 });
 
@@ -762,8 +843,35 @@ export const PlayerProvider = ({ children }) => {
     return list;
   }, [songs, likedSongIds, likedSongsMetadata, downloadedSongs, currentTrack]);
 
+  const saveUserPlaylists = (updatedPlaylists) => {
+    const userPlKey = `@pulse_sound_user_playlists_${userKey}`;
+    AsyncStorage.setItem(userPlKey, JSON.stringify(updatedPlaylists)).catch(() => {});
+    AsyncStorage.setItem('@pulse_sound_user_playlists', JSON.stringify(updatedPlaylists)).catch(() => {});
+  };
+
+  const saveCustomSong = (song) => {
+    if (!song) return;
+    const songId = String(song._id || song.id);
+    setCustomSongsMetadata((prev) => {
+      const updated = { ...prev, [songId]: song };
+      const userCustomSongsKey = `@pulse_sound_custom_songs_${userKey}`;
+      AsyncStorage.setItem(userCustomSongsKey, JSON.stringify(updated)).catch(() => {});
+      AsyncStorage.setItem('@pulse_sound_custom_songs', JSON.stringify(updated)).catch(() => {});
+      return updated;
+    });
+  };
+
+  const resolveSongObject = (songId, explicitObj = null) => {
+    if (explicitObj && typeof explicitObj === 'object') return explicitObj;
+    const sId = String(songId);
+    return (songsRef.current || []).find((s) => String(s._id || s.id) === sId) ||
+      (customSongsMetadataRef.current && customSongsMetadataRef.current[sId]) ||
+      (addToPlaylistSong && String(addToPlaylistSong._id || addToPlaylistSong.id) === sId ? addToPlaylistSong : null) ||
+      (currentTrack && String(currentTrack._id || currentTrack.id) === sId ? currentTrack : null);
+  };
+
   // Create new Playlist
-  const createPlaylist = (name, initialSongId = null) => {
+  const createPlaylist = (name, initialSongId = null, initialSongObj = null) => {
     const gradients = [
       ['#EC4899', '#8B5CF6'],
       ['#3B82F6', '#1E1B4B'],
@@ -774,68 +882,126 @@ export const PlayerProvider = ({ children }) => {
     ];
     const randomGrad = gradients[Math.floor(Math.random() * gradients.length)];
     const newId = `pl-${Date.now()}`;
+    const initialSong = initialSongId !== null ? resolveSongObject(initialSongId, initialSongObj) : null;
+    if (initialSong) {
+      saveCustomSong(initialSong);
+    }
     const newPlaylist = {
       id: newId,
       name: name && name.trim() ? name.trim() : `My Playlist #${playlists.length + 1}`,
       desc: 'Created by you • Pulse Music',
       songIds: initialSongId !== null && initialSongId !== undefined ? [initialSongId] : [],
+      songs: initialSong ? [initialSong] : [],
       gradient: randomGrad,
       createdAt: 'Just now',
     };
-    setPlaylists((prev) => [newPlaylist, ...prev]);
+    setPlaylists((prev) => {
+      const updated = [newPlaylist, ...prev];
+      saveUserPlaylists(updated);
+      return updated;
+    });
     return newPlaylist;
   };
 
   // Delete Playlist
   const deletePlaylist = (playlistId) => {
-    setPlaylists((prev) => prev.filter((p) => p.id !== playlistId));
+    setPlaylists((prev) => {
+      const updated = prev.filter((p) => p.id !== playlistId);
+      saveUserPlaylists(updated);
+      return updated;
+    });
     if (selectedPlaylist && selectedPlaylist.id === playlistId) {
       setSelectedPlaylist(null);
     }
   };
 
   // Add song to Playlist
-  const addSongToPlaylist = (playlistId, songId) => {
-    setPlaylists((prev) =>
-      prev.map((pl) => {
+  const addSongToPlaylist = (playlistId, songId, songObj = null) => {
+    const targetSong = resolveSongObject(songId, songObj);
+    if (targetSong) {
+      saveCustomSong(targetSong);
+    }
+    setPlaylists((prev) => {
+      const updated = prev.map((pl) => {
         if (pl.id === playlistId) {
-          if (pl.songIds.includes(songId)) return pl;
-          return { ...pl, songIds: [...pl.songIds, songId] };
+          const currentIds = Array.isArray(pl.songIds) ? pl.songIds : [];
+          const currentSongs = Array.isArray(pl.songs) ? pl.songs : [];
+          const strId = String(songId);
+          if (currentIds.some((id) => String(id) === strId)) return pl;
+          const updatedSongs = targetSong
+            ? [...currentSongs.filter((s) => String(s?._id || s?.id) !== strId), targetSong]
+            : currentSongs;
+          return {
+            ...pl,
+            songIds: [...currentIds, songId],
+            songs: updatedSongs,
+          };
         }
         return pl;
-      })
-    );
+      });
+      saveUserPlaylists(updated);
+      return updated;
+    });
   };
 
   // Remove song from Playlist
   const removeSongFromPlaylist = (playlistId, songId) => {
-    setPlaylists((prev) =>
-      prev.map((pl) => {
+    setPlaylists((prev) => {
+      const updated = prev.map((pl) => {
         if (pl.id === playlistId) {
-          return { ...pl, songIds: pl.songIds.filter((id) => id !== songId) };
+          const strId = String(songId);
+          const currentIds = Array.isArray(pl.songIds) ? pl.songIds : [];
+          const currentSongs = Array.isArray(pl.songs) ? pl.songs : [];
+          return {
+            ...pl,
+            songIds: currentIds.filter((id) => String(id) !== strId),
+            songs: currentSongs.filter((s) => String(s?._id || s?.id) !== strId),
+          };
         }
         return pl;
-      })
-    );
+      });
+      saveUserPlaylists(updated);
+      return updated;
+    });
   };
 
   // Toggle song in Playlist
-  const toggleSongInPlaylist = (playlistId, songId) => {
+  const toggleSongInPlaylist = (playlistId, songId, songObj = null) => {
+    const targetSong = resolveSongObject(songId, songObj);
+    if (targetSong) {
+      saveCustomSong(targetSong);
+    }
     let wasAdded = false;
-    setPlaylists((prev) =>
-      prev.map((pl) => {
+    setPlaylists((prev) => {
+      const updated = prev.map((pl) => {
         if (pl.id === playlistId) {
-          if (pl.songIds.includes(songId)) {
+          const currentIds = Array.isArray(pl.songIds) ? pl.songIds : [];
+          const currentSongs = Array.isArray(pl.songs) ? pl.songs : [];
+          const strId = String(songId);
+          if (currentIds.some((id) => String(id) === strId)) {
             wasAdded = false;
-            return { ...pl, songIds: pl.songIds.filter((id) => id !== songId) };
+            return {
+              ...pl,
+              songIds: currentIds.filter((id) => String(id) !== strId),
+              songs: currentSongs.filter((s) => String(s?._id || s?.id) !== strId),
+            };
           } else {
             wasAdded = true;
-            return { ...pl, songIds: [...pl.songIds, songId] };
+            const updatedSongs = targetSong
+              ? [...currentSongs.filter((s) => String(s?._id || s?.id) !== strId), targetSong]
+              : currentSongs;
+            return {
+              ...pl,
+              songIds: [...currentIds, songId],
+              songs: updatedSongs,
+            };
           }
         }
         return pl;
-      })
-    );
+      });
+      saveUserPlaylists(updated);
+      return updated;
+    });
     return wasAdded;
   };
 
@@ -1142,6 +1308,7 @@ export const PlayerProvider = ({ children }) => {
 
       list.forEach((song) => {
         const songId = String(song._id || song.id);
+        clearedYouTubeSongIdsRef.current.delete(songId); // Restores track if previously removed
         if (!baseList.some((s) => String(s._id || s.id) === songId)) {
           baseList.push(song);
         }
@@ -1153,6 +1320,36 @@ export const PlayerProvider = ({ children }) => {
 
     if (!currentTrackRef.current) {
       playTrack(list[0], { queue: list, queueSource: 'youtube-sequence' });
+    }
+  };
+
+  // Synchronously remove a track from active queue and mark it so nextTrack() never plays it
+  const removeFromActiveQueue = (songId) => {
+    if (!songId && songId !== 0) return;
+    const strId = String(songId);
+    clearedYouTubeSongIdsRef.current.add(strId);
+    setActiveQueue((prev) => {
+      const filtered = (Array.isArray(prev) ? prev : []).filter(
+        (s) => String(s?._id || s?.id) !== strId
+      );
+      activeQueueRef.current = filtered;
+      return filtered;
+    });
+  };
+
+  // Synchronously clear entire active queue and prevent any cleared track from playing next
+  const clearActiveQueue = () => {
+    if (Array.isArray(activeQueueRef.current)) {
+      activeQueueRef.current.forEach((s) => {
+        if (s?._id || s?.id) {
+          clearedYouTubeSongIdsRef.current.add(String(s._id || s.id));
+        }
+      });
+    }
+    setActiveQueue([]);
+    activeQueueRef.current = [];
+    if (activeQueueSourceRef.current === 'youtube-sequence') {
+      activeQueueSourceRef.current = 'discover';
     }
   };
   const normalizeVolumeRef = useRef(normalizeVolume);
@@ -2841,6 +3038,8 @@ export const PlayerProvider = ({ children }) => {
       console.log('Blocked playback of mock song:', track.name);
       return;
     }
+    const trackId = String(track._id || track.id);
+    clearedYouTubeSongIdsRef.current.delete(trackId);
     // Clean up any in-flight crossfade or secondary audio track immediately
     cancelCrossfade();
     proceedWithPlayTrack(track, options);
@@ -2997,7 +3196,9 @@ export const PlayerProvider = ({ children }) => {
     const isQueueMode = activeQueueSourceRef.current === 'youtube-sequence' || activeQueueSourceRef.current === 'custom-queue';
 
     if (isQueueMode) {
-      const q = (activeQueueRef.current || []).filter((s) => !isMockOrLegacySong(s));
+      const q = (activeQueueRef.current || [])
+        .filter((s) => !isMockOrLegacySong(s))
+        .filter((s) => !clearedYouTubeSongIdsRef.current.has(String(s?._id || s?.id)));
       const current = currentTrackRef.current;
       const currentId = String(current ? (current._id || current.id) : '');
       const currentIndex = q.findIndex((s) => String(s._id || s.id) === currentId);
@@ -3012,18 +3213,57 @@ export const PlayerProvider = ({ children }) => {
         });
         return;
       } else {
-        // NO MORE SONGS IN QUEUE: Strictly do NOT play random songs!
+        // End of queue sequence: smoothly transition to app songs so music never abruptly stops
+        const catalogSongs = (songsRef.current || [])
+          .filter((s) => !isMockOrLegacySong(s))
+          .filter((s) => !clearedYouTubeSongIdsRef.current.has(String(s?._id || s?.id)));
+        if (catalogSongs.length > 0) {
+          cancelCrossfade();
+          playTrack(catalogSongs[0], {
+            queue: catalogSongs,
+            queueSource: 'discover',
+          });
+          if (showInAppToast) {
+            showInAppToast('Queue completed. Continuing with library 🎶', 'info');
+          }
+          return;
+        }
         if (showInAppToast) {
-          showInAppToast('Sequence complete. No more tracks in queue.', 'info');
+          showInAppToast('Sequence complete. No more tracks.', 'info');
         }
         return;
       }
     }
 
-    const trackList = getEffectiveTrackList();
+    let trackList = getEffectiveTrackList().filter(
+      (s) => !clearedYouTubeSongIdsRef.current.has(String(s?._id || s?.id))
+    );
     const current = currentTrackRef.current;
     if (!trackList || trackList.length === 0) return;
     const currentId = String(current ? (current._id || current.id) : '');
+
+    // Single YouTube stream fallback: if user pasted 1 song without a multi-track queue,
+    // when that song finishes, smoothly continue playing from the app's catalog
+    const isSingleYouTubeTrack =
+      activeQueueSourceRef.current === 'youtube-standalone' ||
+      ((current?.source === 'youtube' || current?.isYouTube) && trackList.length <= 1);
+
+    if (isSingleYouTubeTrack) {
+      const catalogSongs = (songsRef.current || [])
+        .filter((s) => !isMockOrLegacySong(s))
+        .filter((s) => !clearedYouTubeSongIdsRef.current.has(String(s?._id || s?.id)));
+      if (catalogSongs.length > 0) {
+        cancelCrossfade();
+        playTrack(catalogSongs[0], {
+          queue: catalogSongs,
+          queueSource: 'discover',
+        });
+        if (showInAppToast) {
+          showInAppToast(`Playing next: ${catalogSongs[0].name} 🎶`, 'info');
+        }
+        return;
+      }
+    }
     const currentIndex = trackList.findIndex((s) => String(s._id || s.id) === currentId);
     let nextIndex;
     if (isShuffleRef.current) {
@@ -3239,6 +3479,9 @@ export const PlayerProvider = ({ children }) => {
         setActiveQueue,
         appendToActiveQueue,
         addYouTubeToQueue,
+        removeFromActiveQueue,
+        clearActiveQueue,
+        customSongsMetadata,
         togglePlayPause,
         dismissCurrentTrack,
         setCurrentTrack,

@@ -42,14 +42,22 @@ const getBaseCacheDir = () => {
   return '';
 };
 
-const rawDoc = getBaseDocDir();
-const rawCache = getBaseCacheDir();
+// Dynamic directory resolvers: always evaluate live to avoid empty strings on cold startup
+export const getDownloadsDir = () => {
+  const doc = FileSystem?.documentDirectory || getBaseDocDir();
+  return `${doc ? (doc.endsWith('/') ? doc : `${doc}/`) : ''}pulse_downloads/`;
+};
+
+export const getCacheDir = () => {
+  const cache = FileSystem?.cacheDirectory || getBaseCacheDir();
+  return `${cache ? (cache.endsWith('/') ? cache : `${cache}/`) : ''}pulse_streaming_cache/`;
+};
 
 // Permanent App-private storage (Preserved across updates and restarts; never touched by cache cleanup)
-export const DOWNLOADS_DIR = `${rawDoc ? (rawDoc.endsWith('/') ? rawDoc : `${rawDoc}/`) : ''}pulse_downloads/`;
+export const DOWNLOADS_DIR = getDownloadsDir();
 
 // Temporary streaming cache directory (Independent of permanent downloads; evicted via LRU)
-export const CACHE_DIR = `${rawCache ? (rawCache.endsWith('/') ? rawCache : `${rawCache}/`) : ''}pulse_streaming_cache/`;
+export const CACHE_DIR = getCacheDir();
 
 // In-memory active download task handles for cancellation and progress tracking
 const activeTasks = new Map();
@@ -155,28 +163,72 @@ export const reconcileDownloads = async () => {
   const records = await getStoredDownloads();
   const verifiedMap = {};
   let hasChanges = false;
+  const currentDownloadsDir = getDownloadsDir();
 
   for (const [id, record] of Object.entries(records)) {
-    if (record && record.localUri) {
-      try {
-        const fileInfo = await FileSystem.getInfoAsync(record.localUri);
-        if (fileInfo.exists && fileInfo.size > 1000) {
-          verifiedMap[id] = {
-            ...record,
-            fileSize: fileInfo.size,
-            fileSizeMB: (fileInfo.size / (1024 * 1024)).toFixed(1),
-          };
-        } else {
-          hasChanges = true;
-        }
-      } catch (_) {
-        hasChanges = true;
+    if (record) {
+      let isVerified = false;
+      let verifiedUri = record.localUri;
+      let fileSize = record.fileSize || 0;
+
+      // 1. Check stored record.localUri
+      if (verifiedUri) {
+        try {
+          const fileInfo = await FileSystem.getInfoAsync(verifiedUri);
+          if (fileInfo && fileInfo.exists && fileInfo.size > 1000) {
+            isVerified = true;
+            fileSize = fileInfo.size;
+          }
+        } catch (_) {}
       }
+
+      // 2. If not verified at stored path, check by filename in current downloads directory (handles iOS sandbox UUID or path shift)
+      if (!isVerified && verifiedUri) {
+        try {
+          const filename = verifiedUri.split('/').pop();
+          if (filename) {
+            const healedPath = `${currentDownloadsDir}${filename}`;
+            const altInfo = await FileSystem.getInfoAsync(healedPath);
+            if (altInfo && altInfo.exists && altInfo.size > 1000) {
+              isVerified = true;
+              verifiedUri = healedPath;
+              fileSize = altInfo.size;
+              hasChanges = true;
+            }
+          }
+        } catch (_) {}
+      }
+
+      // 3. Fallback: check standard safe filename pattern for this track
+      if (!isVerified) {
+        try {
+          const safeFname = `pulse_song_${String(id).replace(/[^a-zA-Z0-9_-]/g, '_')}_${record.quality || '96k'}.mp3`;
+          const altPath = `${currentDownloadsDir}${safeFname}`;
+          const altInfo = await FileSystem.getInfoAsync(altPath);
+          if (altInfo && altInfo.exists && altInfo.size > 1000) {
+            isVerified = true;
+            verifiedUri = altPath;
+            fileSize = altInfo.size;
+            hasChanges = true;
+          }
+        } catch (_) {}
+      }
+
+      // 4. Preserve record in verifiedMap!
+      // Even if file wasn't immediately verified on cold boot, NEVER wipe user's download history!
+      verifiedMap[id] = {
+        ...record,
+        localUri: verifiedUri || record.localUri,
+        file: verifiedUri || record.file,
+        fileSize: fileSize || record.fileSize || 0,
+        fileSizeMB: fileSize > 0 ? (fileSize / (1024 * 1024)).toFixed(1) : (record.fileSizeMB || '2.0'),
+        isDownloaded: true,
+      };
     }
   }
 
   if (hasChanges) {
-    await AsyncStorage.setItem(STORAGE_KEYS.DOWNLOADS, JSON.stringify(verifiedMap));
+    await AsyncStorage.setItem(STORAGE_KEYS.DOWNLOADS, JSON.stringify(verifiedMap)).catch(() => {});
   }
 
   return verifiedMap;
@@ -725,15 +777,23 @@ export const getLocalTrackUri = async (songId) => {
   if (record && record.localUri) {
     try {
       const info = await FileSystem.getInfoAsync(record.localUri);
-      if (info.exists && info.size > 1000) {
+      if (info && info.exists && info.size > 1000) {
         return record.localUri;
+      }
+      const filename = record.localUri.split('/').pop();
+      if (filename) {
+        const healed = `${getDownloadsDir()}${filename}`;
+        const hInfo = await FileSystem.getInfoAsync(healed);
+        if (hInfo && hInfo.exists && hInfo.size > 1000) {
+          return healed;
+        }
       }
     } catch (_) {}
   }
 
   // 2. Check temporary streaming cache
   const cacheFilename = `pulse_cache_${idStr.replace(/[^a-zA-Z0-9_-]/g, '_')}.mp3`;
-  const cacheDest = `${CACHE_DIR}${cacheFilename}`;
+  const cacheDest = `${getCacheDir()}${cacheFilename}`;
   try {
     const cInfo = await FileSystem.getInfoAsync(cacheDest);
     if (cInfo.exists && cInfo.size > 1000) {
@@ -785,10 +845,11 @@ export const downloadTrack = async (song, options = {}, onProgress = () => {}) =
       }
     } catch (_) {}
 
+    const downloadsDir = getDownloadsDir();
     const safeFilename = `pulse_song_${songId.replace(/[^a-zA-Z0-9_-]/g, '_')}_${quality}.mp3`;
-    const targetFileDest = `${DOWNLOADS_DIR}${safeFilename}`;
+    const targetFileDest = `${downloadsDir}${safeFilename}`;
     const safeImageFilename = `pulse_cover_${songId.replace(/[^a-zA-Z0-9_-]/g, '_')}.jpg`;
-    const targetImageDest = `${DOWNLOADS_DIR}${safeImageFilename}`;
+    const targetImageDest = `${downloadsDir}${safeImageFilename}`;
 
     // 3. Case A: Bundled local track (Number ID from assets.js)
     if (typeof song.file === 'number') {

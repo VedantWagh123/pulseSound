@@ -97,7 +97,12 @@ export const getCandidateHosts = () => {
     list.push(customServerHost);
   }
 
-  // 1. Current Machine IP on local Wi-Fi (Ultra-fast direct connection for phone & local dev)
+  // In production standalone APK builds, prioritize the 24/7 Cloud Render backend immediately!
+  if (!isDev) {
+    list.push('https://pulsesound.onrender.com');
+  }
+
+  // 1. Current Machine IP on local Wi-Fi (for phone & local dev)
   list.push('http://10.13.120.4:4000');
   list.push('http://10.63.239.4:4000');
   list.push('http://10.92.55.4:4000');
@@ -118,8 +123,10 @@ export const getCandidateHosts = () => {
     list.push(`http://${expoHost}:4000`);
   }
 
-  // 5. Primary Cloud Production Server (Render fallback)
-  list.push('https://pulsesound.onrender.com');
+  // 5. Cloud Production Server (in development mode, tried after local Wi-Fi)
+  if (isDev) {
+    list.push('https://pulsesound.onrender.com');
+  }
 
   // Emulator loopback ONLY if running in an Android Studio emulator during active dev
   if (isDev && Platform.OS === 'android') {
@@ -137,14 +144,20 @@ export const getCandidateHosts = () => {
 // Auto-detect live backend server on local Wi-Fi network
 export const autoDetectLocalServer = async () => {
   await discoverDynamicSubnetHosts().catch(() => {});
-  const candidates = [
+  const isDev = typeof __DEV__ !== 'undefined' ? Boolean(__DEV__) : false;
+  const candidates = isDev ? [
     'http://10.13.120.4:4000',
     'http://10.63.239.4:4000',
     'http://10.92.55.4:4000',
     ...(dynamicSubnetHosts || []),
     'http://192.168.1.4:4000',
     'http://192.168.0.4:4000',
-    'http://192.168.1.100:4000',
+    'https://pulsesound.onrender.com',
+  ] : [
+    'https://pulsesound.onrender.com',
+    'http://10.13.120.4:4000',
+    'http://10.63.239.4:4000',
+    ...(dynamicSubnetHosts || []),
   ];
   const expoHost = getHostFromExpo();
   if (expoHost && !candidates.includes(`http://${expoHost}:4000`)) {
@@ -692,9 +705,8 @@ export const resolveYouTubeTrack = async (url) => {
   for (const host of uniqueHosts) {
     try {
       const isRender = host.includes('onrender.com');
-      // Local LAN hosts respond in 1-3s; give ample time (7500ms) so YouTube decipher never aborts prematurely
-      // Render cloud instances may be waking up, give them up to 25s before timing out.
-      const timeoutMs = isLocalHost(host) ? 7500 : (isRender ? 25000 : 10000);
+      // Render cloud instances may be waking up from free-tier sleep; give up to 18s so first cold start completes.
+      const timeoutMs = isLocalHost(host) ? 5000 : (isRender ? 18000 : 8000);
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), timeoutMs);
 
@@ -711,7 +723,7 @@ export const resolveYouTubeTrack = async (url) => {
 
       // If Render was cold-sleeping and returned gateway waking status (502/503), retry once after a short breath
       if (isRender && (res.status === 502 || res.status === 503 || res.status === 504)) {
-        await new Promise((r) => setTimeout(r, 2000));
+        await new Promise((r) => setTimeout(r, 1500));
         const retryCtrl = new AbortController();
         const retryTimer = setTimeout(() => retryCtrl.abort(), 12000);
         res = await fetch(`${host}/api/youtube/resolve`, {
@@ -762,8 +774,11 @@ export const resolveYouTubeTrack = async (url) => {
     }
   }
 
+  const isDev = typeof __DEV__ !== 'undefined' ? Boolean(__DEV__) : false;
   if (lastError.includes('timed out') || lastError.includes('failed to connect') || lastError.includes('ConnectException') || lastError.includes('Could not reach')) {
-    lastError = 'Unable to reach backend stream server. Please ensure backend is running (Laptop IP: 10.13.120.4:4000) and both devices are connected to the same Wi-Fi or mobile hotspot.';
+    lastError = isDev
+      ? 'Unable to reach backend stream server. Please ensure backend is running (Laptop IP: 10.13.120.4:4000) and both devices are connected to the same Wi-Fi or mobile hotspot.'
+      : 'Unable to connect to stream server. Please verify your internet connection or try again in a few moments.';
   }
 
   return { success: false, message: lastError };

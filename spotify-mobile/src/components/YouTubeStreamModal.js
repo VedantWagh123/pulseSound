@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
   Text,
@@ -12,6 +12,7 @@ import {
   KeyboardAvoidingView,
   Platform,
   Alert,
+  Animated,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
@@ -19,6 +20,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Clipboard from 'expo-clipboard';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { usePlayer } from '../context/PlayerContext';
+import { InAppNotificationBanner } from './InAppNotificationBanner';
+import { MiniPlayer } from './MiniPlayer';
 import {
   resolveYouTubeTrack,
   fetchYouTubeOEmbed,
@@ -38,6 +41,165 @@ import {
 const YOUTUBE_HISTORY_STORAGE_KEY = '@pulse_youtube_history';
 const YOUTUBE_QUEUE_STORAGE_KEY = '@pulse_youtube_stream_queue';
 const YOUTUBE_QUEUE_INFO_SEEN_KEY = '@pulse_youtube_queue_info_seen';
+
+const parseDurationMs = (dur) => {
+  if (typeof dur === 'number' && dur > 0) return dur > 10000 ? dur : dur * 1000;
+  if (typeof dur === 'string') {
+    const parts = dur.split(':').map(Number);
+    if (parts.length === 2 && !isNaN(parts[0]) && !isNaN(parts[1])) {
+      return (parts[0] * 60 + parts[1]) * 1000;
+    }
+    if (parts.length === 3 && !isNaN(parts[0]) && !isNaN(parts[1]) && !isNaN(parts[2])) {
+      return (parts[0] * 3600 + parts[1] * 60 + parts[2]) * 1000;
+    }
+  }
+  return 0;
+};
+
+// Animated Row for individual YouTube history items with smooth exit animation
+const AnimatedHistoryRow = ({
+  song,
+  isHistoryPlaying,
+  isHistoryActive,
+  offlinePercent,
+  isDownloaded,
+  isSongLiked,
+  togglePlayPause,
+  handlePlayNow,
+  toggleLikeSong,
+  handleAddToPlaylist,
+  handleDownload,
+  onRemove,
+}) => {
+  const sId = String(song._id || song.id);
+  const fadeAnim = useRef(new Animated.Value(1)).current;
+  const slideAnim = useRef(new Animated.Value(0)).current;
+
+  const handlePressRemove = () => {
+    Animated.parallel([
+      Animated.timing(fadeAnim, {
+        toValue: 0,
+        duration: 220,
+        useNativeDriver: true,
+      }),
+      Animated.timing(slideAnim, {
+        toValue: -30,
+        duration: 220,
+        useNativeDriver: true,
+      }),
+    ]).start(() => {
+      onRemove(sId);
+    });
+  };
+
+  return (
+    <Animated.View
+      style={{
+        opacity: fadeAnim,
+        transform: [{ translateX: slideAnim }],
+      }}
+    >
+      <TouchableOpacity
+        onPress={() => {
+          if (isHistoryActive) {
+            togglePlayPause();
+          } else {
+            handlePlayNow(song);
+          }
+        }}
+        style={[styles.historyRow, isHistoryPlaying && styles.historyRowPlaying]}
+        activeOpacity={0.78}
+      >
+        <Image
+          source={typeof song.image === 'string' ? { uri: song.image } : song.image}
+          style={styles.historyThumb}
+        />
+        <View style={styles.historyMeta}>
+          <Text numberOfLines={1} style={[styles.historySongName, isHistoryPlaying && { color: '#C084FC' }]}>
+            {song.name}
+          </Text>
+          <Text numberOfLines={1} style={styles.historySongSub}>
+            {song.artist} • {song.duration || '3:30'}
+          </Text>
+        </View>
+
+        {/* Row Actions */}
+        <View style={styles.historyRowActions}>
+          <TouchableOpacity
+            onPress={() => toggleLikeSong && toggleLikeSong(sId, song)}
+            style={styles.historyIconBtn}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            accessibilityLabel="Like Song"
+          >
+            <Ionicons
+              name={isSongLiked && isSongLiked(sId) ? 'heart' : 'heart-outline'}
+              size={16}
+              color={isSongLiked && isSongLiked(sId) ? '#F43F5E' : '#94A3B8'}
+            />
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            onPress={() => handleAddToPlaylist(song)}
+            style={styles.historyIconBtn}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          >
+            <Ionicons name="add" size={18} color="#94A3B8" />
+          </TouchableOpacity>
+
+          {/* Single Unified Download with numerical percentage */}
+          <TouchableOpacity
+            onPress={() => handleDownload(song)}
+            style={styles.historyIconBtn}
+            title="Download"
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          >
+            {Boolean(offlinePercent) ? (
+              <View style={styles.historyPercentWrap}>
+                <Text style={styles.historyPercentText}>{offlinePercent}%</Text>
+              </View>
+            ) : (
+              <Ionicons
+                name={isDownloaded ? 'checkmark-circle' : 'cloud-download-outline'}
+                size={16}
+                color={isDownloaded ? '#38BDF8' : '#94A3B8'}
+              />
+            )}
+          </TouchableOpacity>
+
+          {/* Play / Pause Toggle Button */}
+          <TouchableOpacity
+            onPress={() => {
+              if (isHistoryActive) {
+                togglePlayPause();
+              } else {
+                handlePlayNow(song);
+              }
+            }}
+            style={[styles.historyPlayBtn, isHistoryPlaying && styles.historyPlayBtnActive]}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          >
+            <Ionicons
+              name={isHistoryPlaying ? 'pause' : 'play'}
+              size={14}
+              color={isHistoryPlaying ? '#FFFFFF' : '#090A0F'}
+              style={{ marginLeft: isHistoryPlaying ? 0 : 2 }}
+            />
+          </TouchableOpacity>
+
+          {/* Small Cross Icon for single history item deletion */}
+          <TouchableOpacity
+            onPress={handlePressRemove}
+            style={styles.historyDeleteBtn}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            accessibilityLabel="Delete item from history"
+          >
+            <Ionicons name="close" size={13} color="#94A3B8" />
+          </TouchableOpacity>
+        </View>
+      </TouchableOpacity>
+    </Animated.View>
+  );
+};
 
 export const YouTubeStreamModal = () => {
   const insets = useSafeAreaInsets();
@@ -61,8 +223,12 @@ export const YouTubeStreamModal = () => {
     setActiveQueue,
     appendToActiveQueue,
     addYouTubeToQueue,
+    removeFromActiveQueue,
+    clearActiveQueue,
+    dismissCurrentTrack,
     playbackPosition,
     playbackDuration,
+    seekTo,
     formatTime,
   } = usePlayer();
 
@@ -77,6 +243,7 @@ export const YouTubeStreamModal = () => {
   const [isQueueInfoVisible, setIsQueueInfoVisible] = useState(false);
   const [isResolvingQueue, setIsResolvingQueue] = useState(false);
   const [offlineProgressMap, setOfflineProgressMap] = useState({});
+  const [cardBarWidth, setCardBarWidth] = useState(0);
   const [isOverlayActive, setIsOverlayActive] = useState(false);
   const [showIpInput, setShowIpInput] = useState(false);
   const [manualIp, setManualIp] = useState('10.13.120.4');
@@ -171,7 +338,12 @@ export const YouTubeStreamModal = () => {
     );
   };
 
-  // Load history & stream queue on modal open
+  // Load history & stream queue on mount and on modal open
+  useEffect(() => {
+    loadRecentHistory();
+    loadStreamQueue();
+  }, []);
+
   useEffect(() => {
     if (isYouTubeModalOpen) {
       loadRecentHistory();
@@ -303,7 +475,7 @@ export const YouTubeStreamModal = () => {
       if (autoPlay) {
         playTrack(result.song, {
           queue: [result.song],
-          queueSource: 'youtube-sequence',
+          queueSource: streamMode === 'queue' ? 'youtube-sequence' : 'youtube-standalone',
         });
         if (showInAppToast) {
           showInAppToast(`Now Playing: ${result.song.name} 🎶`, 'success');
@@ -384,9 +556,13 @@ export const YouTubeStreamModal = () => {
   const handleRemoveFromQueue = (index) => {
     setStreamQueue((prev) => {
       const copy = [...prev];
-      copy.splice(index, 1);
+      const removed = copy.splice(index, 1)[0];
       saveStreamQueue(copy);
-      if (setActiveQueue) setActiveQueue(copy);
+      if (removed && removeFromActiveQueue) {
+        removeFromActiveQueue(removed._id || removed.id);
+      } else if (setActiveQueue) {
+        setActiveQueue(copy);
+      }
       return copy;
     });
     if (showInAppToast) {
@@ -397,14 +573,35 @@ export const YouTubeStreamModal = () => {
   const handleClearQueue = () => {
     setStreamQueue([]);
     saveStreamQueue([]);
+    if (clearActiveQueue) {
+      clearActiveQueue();
+    } else if (setActiveQueue) {
+      setActiveQueue([]);
+    }
     if (showInAppToast) {
       showInAppToast('Stream queue cleared', 'info');
     }
   };
 
+  const handleRemoveHistoryItem = (songId) => {
+    if (!songId && songId !== 0) return;
+    const sId = String(songId);
+    setRecentTracks((prev) => {
+      const updated = prev.filter((s) => String(s._id || s.id) !== sId);
+      AsyncStorage.setItem(YOUTUBE_HISTORY_STORAGE_KEY, JSON.stringify(updated)).catch(() => {});
+      return updated;
+    });
+    if (showInAppToast) {
+      showInAppToast('Removed track from history', 'info');
+    }
+  };
+
   const handlePlayNow = (song) => {
     if (!song) return;
-    playTrack(song);
+    playTrack(song, {
+      queue: [song],
+      queueSource: 'youtube-standalone',
+    });
     if (showInAppToast) {
       showInAppToast(`Now Playing: ${song.name} 🎶`, 'success');
     }
@@ -413,7 +610,6 @@ export const YouTubeStreamModal = () => {
   const handleAddToPlaylist = (song) => {
     if (!song) return;
     setAddToPlaylistSong(song);
-    setIsYouTubeModalOpen(false);
   };
 
   // Single Unified Fast Download (Offline & Local Storage with Live Percentage)
@@ -490,10 +686,12 @@ export const YouTubeStreamModal = () => {
       transparent
       onRequestClose={() => setIsYouTubeModalOpen(false)}
     >
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        style={styles.modalOverlay}
-      >
+      <View style={{ flex: 1 }}>
+        <InAppNotificationBanner />
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          style={styles.modalOverlay}
+        >
         <View style={[styles.modalCard, { paddingBottom: Math.max(insets.bottom, 14) }]}>
           {/* Ambient Background Gradient */}
           <LinearGradient
@@ -827,7 +1025,7 @@ export const YouTubeStreamModal = () => {
 
             {/* Instant oEmbed 150ms Preview Card while audio stream is resolving */}
             {instantPreview && !resolvedSong && (
-              <View style={[styles.resolvedCard, { borderColor: 'rgba(139, 92, 246, 0.35)' }]}>
+              <View style={[styles.resolvedCard, { borderWidth: 0, borderColor: 'transparent' }]}>
                 <View style={styles.previewTop}>
                   <Image
                     source={typeof instantPreview.image === 'string' ? { uri: instantPreview.image } : instantPreview.image}
@@ -985,7 +1183,7 @@ export const YouTubeStreamModal = () => {
                           <Ionicons name="time-outline" size={11} color="#C084FC" />
                           <Text style={styles.durationBadgeText}>{resolvedSong.duration || '3:30'}</Text>
                         </View>
-                        {isThisSongPlaying ? (
+                        {isThisSongPlaying && (
                           <LinearGradient
                             colors={['rgba(139, 92, 246, 0.28)', 'rgba(56, 189, 248, 0.22)']}
                             start={{ x: 0, y: 0 }}
@@ -995,50 +1193,102 @@ export const YouTubeStreamModal = () => {
                             <Ionicons name="radio" size={11} color="#38BDF8" />
                             <Text style={styles.liveStreamPlayingText}>STREAMING LIVE</Text>
                           </LinearGradient>
-                        ) : (
-                          <View style={styles.liveStreamBadge}>
-                            <Ionicons name="sparkles-outline" size={11} color="#38BDF8" />
-                            <Text style={styles.liveStreamBadgeText}>Free Stream • HD Quality</Text>
-                          </View>
                         )}
                       </View>
                     </View>
+
+                    {/* Dismiss / Remove Playing Song Card Cross Button */}
+                    <TouchableOpacity
+                      onPress={() => {
+                        if (isThisSongActive) {
+                          if (dismissCurrentTrack) dismissCurrentTrack();
+                          else if (togglePlayPause && isPlaying) togglePlayPause();
+                        }
+                        if (resSongId && removeFromActiveQueue) {
+                          removeFromActiveQueue(resSongId);
+                        }
+                        setResolvedSong(null);
+                      }}
+                      style={styles.cardCloseBtn}
+                      hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                      accessibilityLabel="Dismiss song"
+                    >
+                      <Ionicons name="close" size={16} color="#94A3B8" />
+                    </TouchableOpacity>
                   </View>
 
-                  {/* Live Progress Bar with Time Elapsed & Remaining */}
-                  {isThisSongActive && (
-                    <View style={styles.cardProgressWrap}>
-                      <View style={styles.cardProgressBarBg}>
-                        <LinearGradient
-                          colors={['#8B5CF6', '#38BDF8']}
-                          start={{ x: 0, y: 0 }}
-                          end={{ x: 1, y: 0 }}
-                          style={[
-                            styles.cardProgressBarFill,
-                            {
-                              width: `${
-                                playbackDuration > 0
-                                  ? Math.min(100, Math.max(0, (playbackPosition / playbackDuration) * 100))
-                                  : 0
-                              }%`,
-                            },
-                          ]}
-                        />
-                      </View>
-                      <View style={styles.cardTimeRow}>
-                        <Text style={styles.cardTimeElapsed}>
-                          {formatTime ? formatTime(playbackPosition) : '0:00'}
-                        </Text>
-                        <Text style={styles.cardTimeRemaining}>
-                          {formatTime ? formatTime(playbackDuration || 0) : '0:00'}
-                        </Text>
-                      </View>
-                    </View>
-                  )}
+                  {/* Live Progress Bar with Time Elapsed & Remaining & Touch Seeking */}
+                  {isThisSongActive && (() => {
+                    const effectiveDuration = playbackDuration > 0 ? playbackDuration : parseDurationMs(resolvedSong.duration);
+                    return (
+                      <View style={styles.cardProgressWrap}>
+                        <TouchableOpacity
+                          activeOpacity={0.9}
+                          onLayout={(e) => {
+                            const w = e.nativeEvent.layout.width;
+                            if (w > 0) setCardBarWidth(w);
+                          }}
+                          onPress={(e) => {
+                            const { locationX } = e.nativeEvent;
+                            const dur = effectiveDuration;
+                            if (cardBarWidth > 0 && dur > 0) {
+                              const ratio = Math.max(0, Math.min(1, locationX / cardBarWidth));
+                              seekTo(ratio * dur);
+                            }
+                          }}
+                          style={styles.cardProgressTouchArea}
+                        >
+                          <View style={styles.cardProgressBarBg}>
+                            <LinearGradient
+                              colors={['#8B5CF6', '#38BDF8']}
+                              start={{ x: 0, y: 0 }}
+                              end={{ x: 1, y: 0 }}
+                              style={[
+                                styles.cardProgressBarFill,
+                                {
+                                  width: `${
+                                    effectiveDuration > 0
+                                      ? Math.min(100, Math.max(0, (playbackPosition / effectiveDuration) * 100))
+                                      : 0
+                                  }%`,
+                                },
+                              ]}
+                            />
+                          </View>
+                        </TouchableOpacity>
+                        <View style={styles.cardTimeRow}>
+                          <TouchableOpacity
+                            onPress={() => seekTo(Math.max(0, playbackPosition - 10000))}
+                            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                            style={styles.quickSeekBtn}
+                          >
+                            <Ionicons name="play-back" size={13} color="#C084FC" />
+                            <Text style={styles.quickSeekText}>-10s</Text>
+                          </TouchableOpacity>
 
-                  {/* Primary Action Buttons (Single Unified Download) */}
+                          <Text style={styles.cardTimeElapsed}>
+                            {formatTime ? formatTime(playbackPosition) : '0:00'} / {formatTime ? formatTime(effectiveDuration) : (resolvedSong.duration || '0:00')}
+                          </Text>
+
+                          <TouchableOpacity
+                            onPress={() => {
+                              const maxDur = effectiveDuration > 0 ? effectiveDuration : 300000;
+                              seekTo(Math.min(maxDur, playbackPosition + 10000));
+                            }}
+                            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                            style={styles.quickSeekBtn}
+                          >
+                            <Text style={styles.quickSeekText}>+10s</Text>
+                            <Ionicons name="play-forward" size={13} color="#38BDF8" />
+                          </TouchableOpacity>
+                        </View>
+                      </View>
+                    );
+                  })()}
+
+                  {/* Primary Action Buttons: Play/Pause keeps text; Like, Save, Download are ICON ONLY */}
                   <View style={styles.actionsGrid}>
-                    {/* Play / Pause / Resume Toggle Button */}
+                    {/* Play / Pause / Resume Toggle Button - WITH TEXT */}
                     <TouchableOpacity
                       onPress={() => {
                         if (isThisSongActive) {
@@ -1056,7 +1306,7 @@ export const YouTubeStreamModal = () => {
                     >
                       <Ionicons
                         name={isThisSongPlaying ? 'pause' : 'play'}
-                        size={15}
+                        size={16}
                         color={isThisSongActive ? '#FFFFFF' : '#090A0F'}
                       />
                       <Text
@@ -1069,68 +1319,54 @@ export const YouTubeStreamModal = () => {
                       </Text>
                     </TouchableOpacity>
 
-                    {/* Like / Wishlist Heart Toggle */}
+                    {/* Like / Wishlist Heart Toggle - ICON ONLY */}
                     <TouchableOpacity
                       onPress={() => toggleLikeSong && toggleLikeSong(resSongId, resolvedSong)}
                       style={[
-                        styles.actionBtnSecondary,
+                        styles.actionBtnIconOnly,
                         isLiked && styles.actionBtnLiked,
                       ]}
                       activeOpacity={0.82}
                     >
                       <Ionicons
                         name={isLiked ? 'heart' : 'heart-outline'}
-                        size={15}
+                        size={20}
                         color={isLiked ? '#F43F5E' : '#C084FC'}
                       />
-                      <Text style={[styles.actionBtnSecondaryText, isLiked && { color: '#F43F5E' }]}>
-                        {isLiked ? 'Liked' : 'Like'}
-                      </Text>
                     </TouchableOpacity>
 
-                    {/* Save to Playlist */}
+                    {/* Save to Playlist - ICON ONLY */}
                     <TouchableOpacity
                       onPress={() => handleAddToPlaylist(resolvedSong)}
-                      style={styles.actionBtnSecondary}
+                      style={styles.actionBtnIconOnly}
                       activeOpacity={0.82}
                     >
-                      <Ionicons name="add-circle-outline" size={15} color="#C084FC" />
-                      <Text style={styles.actionBtnSecondaryText}>Save</Text>
+                      <Ionicons name="bookmark-outline" size={20} color="#C084FC" />
                     </TouchableOpacity>
 
-                    {/* Single Unified Offline & Storage Download with Live Percentage */}
+                    {/* Single Unified Offline & Storage Download - ICON ONLY */}
                     <TouchableOpacity
                       onPress={() => handleDownload(resolvedSong)}
                       style={[
-                        styles.actionBtnSecondary,
+                        styles.actionBtnIconOnly,
                         isDownloaded && styles.actionBtnDownloaded,
-                        Boolean(offlinePercent) && { borderColor: '#38BDF8', backgroundColor: 'rgba(56, 189, 248, 0.15)' },
+                        Boolean(offlinePercent) && styles.actionBtnDownloading,
                       ]}
                       activeOpacity={0.82}
                     >
-                      <Ionicons
-                        name={
-                          isDownloaded
-                            ? 'checkmark-circle'
-                            : Boolean(offlinePercent)
-                            ? 'cloud-download'
-                            : 'cloud-download-outline'
-                        }
-                        size={15}
-                        color={isDownloaded || Boolean(offlinePercent) ? '#38BDF8' : '#94A3B8'}
-                      />
-                      <Text
-                        style={[
-                          styles.actionBtnSecondaryText,
-                          (isDownloaded || Boolean(offlinePercent)) && { color: '#38BDF8' },
-                        ]}
-                      >
-                        {Boolean(offlinePercent)
-                          ? `${offlinePercent}%`
-                          : isDownloaded
-                          ? 'Saved'
-                          : 'Download'}
-                      </Text>
+                      {Boolean(offlinePercent) && offlinePercent < 100 ? (
+                        <Text style={styles.downloadPercentText}>{offlinePercent}%</Text>
+                      ) : (
+                        <Ionicons
+                          name={
+                            isDownloaded
+                              ? 'checkmark-circle'
+                              : 'cloud-download-outline'
+                          }
+                          size={20}
+                          color={isDownloaded ? '#38BDF8' : '#94A3B8'}
+                        />
+                      )}
                     </TouchableOpacity>
                   </View>
 
@@ -1171,103 +1407,33 @@ export const YouTubeStreamModal = () => {
                   const offlinePercent = offlineProgressMap[sId];
 
                   return (
-                    <TouchableOpacity
+                    <AnimatedHistoryRow
                       key={`yt-hist-${sId}`}
-                      onPress={() => {
-                        if (isHistoryActive) {
-                          togglePlayPause();
-                        } else {
-                          handlePlayNow(song);
-                        }
-                      }}
-                      style={[styles.historyRow, isHistoryPlaying && styles.historyRowPlaying]}
-                      activeOpacity={0.78}
-                    >
-                      <Image
-                        source={typeof song.image === 'string' ? { uri: song.image } : song.image}
-                        style={styles.historyThumb}
-                      />
-                      <View style={styles.historyMeta}>
-                        <Text numberOfLines={1} style={[styles.historySongName, isHistoryPlaying && { color: '#C084FC' }]}>
-                          {song.name}
-                        </Text>
-                        <Text numberOfLines={1} style={styles.historySongSub}>
-                          {song.artist} • {song.duration || '3:30'}
-                        </Text>
-                      </View>
-
-                      {/* Row Actions: Clean, Single Download */}
-                      <View style={styles.historyRowActions}>
-                        <TouchableOpacity
-                          onPress={() => toggleLikeSong && toggleLikeSong(sId, song)}
-                          style={styles.historyIconBtn}
-                          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                          accessibilityLabel="Like Song"
-                        >
-                          <Ionicons
-                            name={isSongLiked && isSongLiked(sId) ? 'heart' : 'heart-outline'}
-                            size={16}
-                            color={isSongLiked && isSongLiked(sId) ? '#F43F5E' : '#94A3B8'}
-                          />
-                        </TouchableOpacity>
-
-                        <TouchableOpacity
-                          onPress={() => handleAddToPlaylist(song)}
-                          style={styles.historyIconBtn}
-                          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                        >
-                          <Ionicons name="add" size={18} color="#94A3B8" />
-                        </TouchableOpacity>
-
-                        {/* Single Unified Download with numerical percentage */}
-                        <TouchableOpacity
-                          onPress={() => handleDownload(song)}
-                          style={styles.historyIconBtn}
-                          title="Download"
-                          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                        >
-                          {Boolean(offlinePercent) ? (
-                            <View style={styles.historyPercentWrap}>
-                              <Text style={styles.historyPercentText}>{offlinePercent}%</Text>
-                            </View>
-                          ) : (
-                            <Ionicons
-                              name={isDownloaded ? 'checkmark-circle' : 'cloud-download-outline'}
-                              size={16}
-                              color={isDownloaded ? '#38BDF8' : '#94A3B8'}
-                            />
-                          )}
-                        </TouchableOpacity>
-
-                        {/* Play / Pause Toggle Button */}
-                        <TouchableOpacity
-                          onPress={() => {
-                            if (isHistoryActive) {
-                              togglePlayPause();
-                            } else {
-                              handlePlayNow(song);
-                            }
-                          }}
-                          style={[styles.historyPlayBtn, isHistoryPlaying && styles.historyPlayBtnActive]}
-                          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                        >
-                          <Ionicons
-                            name={isHistoryPlaying ? 'pause' : 'play'}
-                            size={14}
-                            color={isHistoryPlaying ? '#FFFFFF' : '#090A0F'}
-                            style={{ marginLeft: isHistoryPlaying ? 0 : 2 }}
-                          />
-                        </TouchableOpacity>
-                      </View>
-                    </TouchableOpacity>
+                      song={song}
+                      isHistoryPlaying={isHistoryPlaying}
+                      isHistoryActive={isHistoryActive}
+                      offlinePercent={offlinePercent}
+                      isDownloaded={isDownloaded}
+                      isSongLiked={isSongLiked}
+                      togglePlayPause={togglePlayPause}
+                      handlePlayNow={handlePlayNow}
+                      toggleLikeSong={toggleLikeSong}
+                      handleAddToPlaylist={handleAddToPlaylist}
+                      handleDownload={handleDownload}
+                      onRemove={handleRemoveHistoryItem}
+                    />
                   );
                 })}
               </View>
             )}
           </ScrollView>
+
+          {/* Persistent MiniPlayer preview across all app sections including YouTube streamer */}
+          <MiniPlayer insideModal={true} />
         </View>
       </KeyboardAvoidingView>
-    </Modal>
+    </View>
+  </Modal>
   );
 };
 
@@ -1686,21 +1852,24 @@ const styles = StyleSheet.create({
     padding: 16,
     marginTop: 16,
     overflow: 'hidden',
-    borderWidth: 1,
+    borderWidth: 0,
+    borderColor: 'transparent',
     position: 'relative',
   },
   resolvedCardNormal: {
     backgroundColor: '#0F1326',
-    borderColor: 'rgba(255, 255, 255, 0.08)',
+    borderWidth: 0,
+    borderColor: 'transparent',
   },
   resolvedCardPlaying: {
     backgroundColor: '#121028',
-    borderColor: 'rgba(192, 132, 252, 0.35)',
+    borderWidth: 0,
+    borderColor: 'transparent',
     shadowColor: '#8B5CF6',
     shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 12,
-    elevation: 6,
+    shadowOpacity: 0.15,
+    shadowRadius: 10,
+    elevation: 4,
   },
   artworkWrapper: {
     position: 'relative',
@@ -1796,19 +1965,20 @@ const styles = StyleSheet.create({
   },
   actionsGrid: {
     flexDirection: 'row',
-    gap: 6,
+    alignItems: 'center',
+    gap: 8,
     marginTop: 14,
   },
   actionBtnPlay: {
-    flex: 1.1,
+    flex: 1.4,
+    height: 44,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 4,
+    gap: 6,
     backgroundColor: '#FFFFFF',
-    borderRadius: 12,
-    paddingVertical: 10,
-    paddingHorizontal: 4,
+    borderRadius: 14,
+    paddingHorizontal: 12,
   },
   actionBtnPlayPlaying: {
     backgroundColor: '#8B5CF6',
@@ -1818,43 +1988,47 @@ const styles = StyleSheet.create({
   },
   actionBtnPlayText: {
     color: '#090A0F',
-    fontSize: 11,
+    fontSize: 12.5,
     fontWeight: '800',
   },
-  actionBtnSecondary: {
-    flex: 1,
-    flexDirection: 'row',
+  actionBtnIconOnly: {
+    width: 44,
+    height: 44,
+    borderRadius: 14,
+    backgroundColor: 'rgba(255, 255, 255, 0.06)',
+    borderWidth: 0,
+    borderColor: 'transparent',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 4,
-    backgroundColor: '#1E2540',
-    borderRadius: 12,
-    paddingVertical: 10,
-    paddingHorizontal: 4,
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
   },
   actionBtnLiked: {
-    borderColor: 'rgba(244, 63, 94, 0.4)',
-    backgroundColor: 'rgba(244, 63, 94, 0.12)',
-  },
-  actionBtnSecondaryText: {
-    color: '#F1F5F9',
-    fontSize: 11,
-    fontWeight: '700',
+    backgroundColor: 'rgba(244, 63, 94, 0.16)',
+    borderWidth: 0,
+    borderColor: 'transparent',
   },
   actionBtnDownloaded: {
-    borderColor: 'rgba(56, 189, 248, 0.45)',
-    backgroundColor: 'rgba(56, 189, 248, 0.14)',
+    backgroundColor: 'rgba(56, 189, 248, 0.16)',
+    borderWidth: 0,
+    borderColor: 'transparent',
+  },
+  actionBtnDownloading: {
+    backgroundColor: 'rgba(56, 189, 248, 0.22)',
+    borderWidth: 0,
+    borderColor: 'transparent',
+  },
+  downloadPercentText: {
+    color: '#38BDF8',
+    fontSize: 11,
+    fontWeight: '800',
   },
   openFullPlayerBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    backgroundColor: 'rgba(192, 132, 252, 0.12)',
-    borderWidth: 1,
-    borderColor: 'rgba(192, 132, 252, 0.3)',
+    backgroundColor: 'rgba(192, 132, 252, 0.08)',
+    borderWidth: 0,
+    borderColor: 'transparent',
     borderRadius: 12,
     paddingVertical: 10,
     marginTop: 12,
@@ -1904,8 +2078,9 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255, 255, 255, 0.05)',
   },
   queueItemRowActive: {
-    borderColor: 'rgba(168, 85, 247, 0.35)',
-    backgroundColor: 'rgba(168, 85, 247, 0.1)',
+    borderColor: 'transparent',
+    borderWidth: 0,
+    backgroundColor: 'rgba(168, 85, 247, 0.12)',
   },
   queueIndexBox: {
     width: 20,
@@ -1990,8 +2165,9 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255, 255, 255, 0.05)',
   },
   historyRowPlaying: {
-    borderColor: 'rgba(168, 85, 247, 0.35)',
-    backgroundColor: 'rgba(168, 85, 247, 0.1)',
+    borderColor: 'transparent',
+    borderWidth: 0,
+    backgroundColor: 'rgba(168, 85, 247, 0.12)',
   },
   historyThumb: {
     width: 44,
@@ -2048,34 +2224,70 @@ const styles = StyleSheet.create({
     backgroundColor: '#8B5CF6',
   },
   cardProgressWrap: {
-    marginTop: 12,
+    marginTop: 10,
     marginBottom: 2,
   },
+  cardProgressTouchArea: {
+    paddingVertical: 8,
+    justifyContent: 'center',
+  },
   cardProgressBarBg: {
-    height: 4,
+    height: 5,
     backgroundColor: 'rgba(255, 255, 255, 0.08)',
-    borderRadius: 2,
+    borderRadius: 3,
     overflow: 'hidden',
     width: '100%',
   },
   cardProgressBarFill: {
     height: '100%',
-    borderRadius: 2,
+    borderRadius: 3,
   },
   cardTimeRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginTop: 4,
+    marginTop: 2,
   },
   cardTimeElapsed: {
-    color: '#38BDF8',
-    fontSize: 10,
-    fontWeight: '800',
+    color: '#CBD5E1',
+    fontSize: 11,
+    fontWeight: '700',
   },
   cardTimeRemaining: {
-    color: '#C084FC',
-    fontSize: 10,
-    fontWeight: '800',
+    color: '#94A3B8',
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  quickSeekBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    borderRadius: 7,
+    backgroundColor: 'rgba(255, 255, 255, 0.06)',
+  },
+  quickSeekText: {
+    color: '#CBD5E1',
+    fontSize: 10.5,
+    fontWeight: '700',
+  },
+  cardCloseBtn: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginLeft: 6,
+  },
+  historyDeleteBtn: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    backgroundColor: 'rgba(255, 255, 255, 0.06)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginLeft: 2,
   },
 });
