@@ -1,6 +1,8 @@
 import express from "express";
 import cors from 'cors';
 import 'dotenv/config';
+import path from "path";
+import { fileURLToPath } from "url";
 import mongoose from "mongoose";
 import connectCloudinary from "./src/config/cloudinary.js";
 import connectDB from "./src/config/mongodb.js";
@@ -16,6 +18,11 @@ import { rateLimiter } from "./src/middleware/rateLimiter.js";
 // App config
 const app = express();
 const port = process.env.PORT || 4000;
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+// Direct LAN APK download endpoint
+app.use('/download', express.static(path.join(__dirname, 'public', 'download')));
 
 // Initialize Services
 connectCloudinary();
