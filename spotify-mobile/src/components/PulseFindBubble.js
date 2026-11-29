@@ -2,6 +2,7 @@ import React, { useRef, useState, useEffect } from 'react';
 import {
   View,
   Text,
+  Image,
   StyleSheet,
   TouchableOpacity,
   Animated,
@@ -381,25 +382,16 @@ export const PulseFindBubble = () => {
               onPress={() => setIsPulseFindOpen(true)}
               style={styles.bubbleTouchable}
             >
-              {/* Vibrant Multi-Stop Radial Gradient */}
-              <LinearGradient
-                colors={['#C084FC', '#A855F7', '#EC4899', '#3B82F6']}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 1 }}
-                style={styles.gradientBubble}
-              >
-                {/* Inner Dark Vignette for Premium Depth */}
-                <LinearGradient
-                  colors={['rgba(255,255,255,0.3)', 'transparent', 'rgba(0,0,0,0.35)']}
-                  style={StyleSheet.absoluteFill}
+              {/* Cute Anime Character Play Icon Bubble */}
+              <View style={styles.gradientBubble}>
+                <Image
+                  source={require('../assets/pulse_bubble_icon.png')}
+                  style={styles.bubbleImage}
+                  resizeMode="cover"
                 />
-
                 {/* Glowing Border */}
                 <View style={styles.borderGlow} />
-
-                {/* Modern Microphone Icon */}
-                <Ionicons name="mic" size={27} color="#FFFFFF" />
-              </LinearGradient>
+              </View>
             </TouchableOpacity>
           </Animated.View>
         </Animated.View>
@@ -440,6 +432,11 @@ const styles = StyleSheet.create({
         elevation: 12,
       },
     }),
+  },
+  bubbleImage: {
+    width: 58,
+    height: 58,
+    borderRadius: 29,
   },
   gradientBubble: {
     width: 58,

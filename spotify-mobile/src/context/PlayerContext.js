@@ -3104,9 +3104,12 @@ export const PlayerProvider = ({ children }) => {
       if (nativePlayerRef.current) {
         const targetSec = boundedMillis / 1000;
         if (typeof nativePlayerRef.current.seekTo === 'function') {
-          nativePlayerRef.current.seekTo(targetSec).catch((err) => {
-            console.log('Seek promise note:', err?.message);
-          });
+          const res = nativePlayerRef.current.seekTo(targetSec);
+          if (res && typeof res.catch === 'function') {
+            res.catch((err) => {
+              console.log('Seek promise note:', err?.message);
+            });
+          }
         }
         if (isPlayingRef.current && nativePlayerRef.current.paused) {
           try { nativePlayerRef.current.play(); } catch (_) { }

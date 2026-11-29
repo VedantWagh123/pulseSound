@@ -27,11 +27,23 @@ export const showPulseAlert = (title, message, buttons = [], options = {}) => {
   }
 };
 
-// Monkey-patch React Native's default Alert.alert so ALL existing and future alerts
+// Safely monkey-patch React Native's default Alert.alert so ALL existing and future alerts
 // automatically render this premium dark UI instead of the native white dialog
-RNAlert.alert = (title, message, buttons, options) => {
-  showPulseAlert(title, message, buttons, options);
-};
+try {
+  Object.defineProperty(RNAlert, 'alert', {
+    value: (title, message, buttons, options) => {
+      showPulseAlert(title, message, buttons, options);
+    },
+    configurable: true,
+    writable: true,
+  });
+} catch (_) {
+  try {
+    RNAlert.alert = (title, message, buttons, options) => {
+      showPulseAlert(title, message, buttons, options);
+    };
+  } catch (_) {}
+}
 
 export const PulseAlertModal = () => {
   const [visible, setVisible] = useState(false);
