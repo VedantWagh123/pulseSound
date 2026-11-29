@@ -13,6 +13,8 @@ jobs:
   build:
     name: Build Android APK
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
 
     steps:
       - name: Checkout Code
@@ -51,3 +53,13 @@ jobs:
           name: PulseSound-Release-APK
           path: spotify-mobile/android/app/build/outputs/apk/release/*.apk
           retention-days: 14
+
+      - name: Publish APK to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.1-fixed
+          name: "Pulse Sound v1.0.1 (Crash-Fixed Release)"
+          body: "Official Android Release APK for Pulse Sound. Includes Hermes crash fix, strict queue line-by-line sequence, anime character bubble icon, and floating seekbar hardware sync."
+          files: spotify-mobile/android/app/build/outputs/apk/release/*.apk
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
