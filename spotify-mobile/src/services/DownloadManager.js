@@ -944,10 +944,16 @@ export const downloadTrack = async (song, options = {}, onProgress = () => {}) =
 
     if (isYt) {
       try {
+        const ytHeaders = {
+          'Range': 'bytes=0-',
+          'User-Agent': 'com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)',
+          'Origin': 'https://www.youtube.com',
+          'Referer': 'https://www.youtube.com/',
+        };
         const downloadResumable = FileSystem.createDownloadResumable(
           targetUrl,
           targetFileDest,
-          {},
+          { headers: ytHeaders },
           (downloadProgress) => {
             const total = downloadProgress.totalBytesExpectedToWrite;
             const written = downloadProgress.totalBytesWritten;
@@ -967,7 +973,13 @@ export const downloadTrack = async (song, options = {}, onProgress = () => {}) =
       } catch (ytErr) {
         console.log('YouTube resumable download failed, falling back to downloadAsync:', ytErr?.message);
         try {
-          const res = await FileSystem.downloadAsync(targetUrl, targetFileDest);
+          const ytHeaders = {
+            'Range': 'bytes=0-',
+            'User-Agent': 'com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)',
+            'Origin': 'https://www.youtube.com',
+            'Referer': 'https://www.youtube.com/',
+          };
+          const res = await FileSystem.downloadAsync(targetUrl, targetFileDest, { headers: ytHeaders });
           if (res && res.uri) {
             downloadResult = res;
             fileInfo = await FileSystem.getInfoAsync(res.uri).catch(() => ({ exists: false, size: 0 }));

@@ -686,23 +686,6 @@ export const postAuthRequest = async (endpoint, body) => {
 // Bypasses datacenter blocks, works without laptop running, works on any Wi-Fi or mobile data
 const MOBILE_YT_CLIENTS = [
   {
-    name: 'ANDROID_VR',
-    userAgent: 'com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip',
-    context: {
-      client: {
-        clientName: 'ANDROID_VR',
-        clientVersion: '1.60.19',
-        deviceMake: 'Oculus',
-        deviceModel: 'Quest 3',
-        osName: 'Android',
-        osVersion: '12L',
-        androidSdkVersion: 32,
-        hl: 'en',
-        gl: 'IN',
-      },
-    },
-  },
-  {
     name: 'IOS',
     userAgent: 'com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)',
     context: {
@@ -715,6 +698,25 @@ const MOBILE_YT_CLIENTS = [
         osVersion: '18.3.2.22D82',
         hl: 'en',
         gl: 'IN',
+      },
+    },
+  },
+  {
+    name: 'IOS_EMBED',
+    userAgent: 'com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)',
+    context: {
+      client: {
+        clientName: 'IOS',
+        clientVersion: '20.10.4',
+        deviceMake: 'Apple',
+        deviceModel: 'iPhone16,2',
+        osName: 'iPhone',
+        osVersion: '18.3.2.22D82',
+        hl: 'en',
+        gl: 'IN',
+      },
+      thirdParty: {
+        embedUrl: 'https://www.youtube.com',
       },
     },
   },
@@ -784,6 +786,10 @@ export const resolveYouTubeDirectFromPhone = async (urlOrVideoId) => {
         image: { uri: image },
         file: bestFormat.url,
         directStreamUrl: bestFormat.url,
+        streamHeaders: {
+          'Range': 'bytes=0-',
+          'User-Agent': client.userAgent,
+        },
         proxyStreamUrl: bestFormat.url,
         streamUrl96k: bestFormat.url,
         streamUrl128k: bestFormat.url,
@@ -818,7 +824,7 @@ export const resolveYouTubeTrack = async (url) => {
     }
   } catch (_) {}
 
-  // 2. FALLBACK: Backend server resolution (if local backend is running or user customized server IP)
+  // 2. FALLBACK: Check local Wi-Fi backend server if running on same LAN network
   if (!dynamicSubnetHosts || dynamicSubnetHosts.length === 0) {
     try {
       await Promise.race([
@@ -828,13 +834,6 @@ export const resolveYouTubeTrack = async (url) => {
     } catch (_) {}
   }
 
-  const hosts = cachedWorkingHost ? [cachedWorkingHost, ...getCandidateHosts()] : getCandidateHosts();
-  const uniqueHosts = Array.from(new Set(hosts));
-
-  if (uniqueHosts.length === 0) {
-    return { success: false, message: 'No streaming server configured.' };
-  }
-
   const isLocalHost = (h) =>
     h.includes('10.') ||
     h.includes('192.168.') ||
@@ -842,17 +841,18 @@ export const resolveYouTubeTrack = async (url) => {
     h.includes('10.0.2.2') ||
     h.includes('localhost');
 
-  let lastError = 'Could not connect to stream resolver. Please check your internet connection.';
+  const hosts = cachedWorkingHost ? [cachedWorkingHost, ...getCandidateHosts()] : getCandidateHosts();
+  // Strictly filter to local LAN hosts (Never query cloud Render datacenter for YouTube stream to avoid 500 bot blocks)
+  const localHosts = Array.from(new Set(hosts)).filter(isLocalHost);
 
-  for (const host of uniqueHosts) {
+  let lastError = 'Could not extract direct audio stream from this link. Please check the URL.';
+
+  for (const host of localHosts) {
     try {
-      const isRender = host.includes('onrender.com');
-      // Render cloud instances may be waking up from free-tier sleep; give up to 18s so first cold start completes.
-      const timeoutMs = isLocalHost(host) ? 5000 : (isRender ? 18000 : 8000);
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      const timer = setTimeout(() => controller.abort(), 4000);
 
-      let res = await fetch(`${host}/api/youtube/resolve`, {
+      const res = await fetch(`${host}/api/youtube/resolve`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -863,65 +863,29 @@ export const resolveYouTubeTrack = async (url) => {
       });
       clearTimeout(timer);
 
-      // If Render was cold-sleeping and returned gateway waking status (502/503), retry once after a short breath
-      if (isRender && (res.status === 502 || res.status === 503 || res.status === 504)) {
-        await new Promise((r) => setTimeout(r, 1500));
-        const retryCtrl = new AbortController();
-        const retryTimer = setTimeout(() => retryCtrl.abort(), 12000);
-        res = await fetch(`${host}/api/youtube/resolve`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Accept: 'application/json',
-          },
-          body: JSON.stringify({ url }),
-          signal: retryCtrl.signal,
-        });
-        clearTimeout(retryTimer);
-      }
-
       const json = await res.json().catch(() => null);
-      if (json) {
-        if (json.success && json.song) {
-          setWorkingHost(host);
-          return {
-            success: true,
-            song: normalizeBackendSong(json.song),
-            message: json.message,
-          };
-        }
+      if (json && json.success && json.song) {
+        setWorkingHost(host);
         return {
-          success: false,
-          message: json.message || 'Unable to extract audio from this YouTube link.',
+          success: true,
+          song: normalizeBackendSong(json.song),
+          message: json.message,
         };
       }
-    } catch (err) {
-      const msg = String(err?.message || '');
-      const isAbort = err.name === 'AbortError' || msg.includes('cancel') || msg.includes('abort');
-      if (isAbort) {
-        lastError = `Connection timed out (${host.replace('http://', '')}).`;
-      } else if (
-        msg.includes('ConnectException') ||
-        msg.includes('failed to connect') ||
-        msg.includes('Network request failed') ||
-        msg.includes('ECONNREFUSED') ||
-        msg.includes('CLEARTEXT') ||
-        msg.includes('UnknownServiceException') ||
-        msg.includes('localhost')
-      ) {
-        lastError = `Could not reach ${host.replace('http://', '')}. Please verify your device and PC are on the same Wi-Fi.`;
-      } else {
-        lastError = msg;
-      }
-    }
+    } catch (_) {}
   }
 
-  const isDev = typeof __DEV__ !== 'undefined' ? Boolean(__DEV__) : false;
-  if (lastError.includes('timed out') || lastError.includes('failed to connect') || lastError.includes('ConnectException') || lastError.includes('Could not reach')) {
-    lastError = isDev
-      ? 'Unable to reach backend stream server. Please ensure backend is running (Laptop IP: 10.13.120.4:4000) and both devices are connected to the same Wi-Fi or mobile hotspot.'
-      : 'Unable to connect to stream server. Please verify your internet connection or try again in a few moments.';
-  }
+  // 3. FINAL RESCUE: Try direct phone resolution once more
+  try {
+    const rescue = await resolveYouTubeDirectFromPhone(url);
+    if (rescue && rescue.file) {
+      return {
+        success: true,
+        song: rescue,
+        message: `Ready to play: ${rescue.name}`,
+      };
+    }
+  } catch (_) {}
 
   return { success: false, message: lastError };
 };

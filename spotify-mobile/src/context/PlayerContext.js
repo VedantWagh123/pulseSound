@@ -2430,10 +2430,21 @@ export const PlayerProvider = ({ children }) => {
     );
 
     // 2. Direct Mobile YouTube Stream (Phone resolved directly from YouTube):
-    // Direct googlevideo.com links resolved by the phone match the phone's IP and play directly with 0ms lag!
-    const directUrl = track?.directStreamUrl || (typeof streamUrl === 'string' && streamUrl.includes('googlevideo.com') ? streamUrl : null);
+    // Direct googlevideo.com links with Range: bytes=0- header bypass Google 403 and stream immediately
+    const directUrl = track?.directStreamUrl ||
+      (typeof streamUrl === 'string' && streamUrl.includes('googlevideo.com') ? streamUrl : null) ||
+      (typeof track?.file === 'string' && track.file.includes('googlevideo.com') ? track.file : null);
+
     if (directUrl) {
-      return { uri: directUrl };
+      return {
+        uri: directUrl,
+        headers: {
+          'Range': 'bytes=0-',
+          'User-Agent': 'com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)',
+          'Origin': 'https://www.youtube.com',
+          'Referer': 'https://www.youtube.com/',
+        },
+      };
     }
 
     // 3. YouTube Streams with only Video ID (e.g. from saved playlist/queue):
@@ -2441,18 +2452,25 @@ export const PlayerProvider = ({ children }) => {
       // First try resolving a fresh direct stream URL directly from phone's network
       try {
         const fresh = await resolveYouTubeDirectFromPhone(ytVideoId);
-        if (fresh && (fresh.directStreamUrl || fresh.file)) {
-          return { uri: fresh.directStreamUrl || fresh.file };
+        const resolvedDirect = fresh?.directStreamUrl || fresh?.file;
+        if (resolvedDirect && resolvedDirect.includes('googlevideo.com')) {
+          return {
+            uri: resolvedDirect,
+            headers: {
+              'Range': 'bytes=0-',
+              'User-Agent': 'com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)',
+              'Origin': 'https://www.youtube.com',
+              'Referer': 'https://www.youtube.com/',
+            },
+          };
         }
       } catch (_) { }
 
-      // Fallback: proxy stream if configured
-      let proxy = track?.proxyStreamUrl || (typeof streamUrl === 'string' && streamUrl.includes('/api/youtube/stream') ? streamUrl : null);
-      if (!proxy || proxy.includes('googlevideo.com') || (proxy.includes('localhost') && Platform.OS === 'android')) {
-        proxy = getYouTubeProxyStreamUrl(ytVideoId);
-      }
-      if (proxy) {
-        return { uri: proxy };
+      // Fallback: ONLY use local LAN proxy if running on same Wi-Fi (Never route to cloud Render)
+      const host = cachedWorkingHost || '';
+      const isLocalHost = host.includes('10.') || host.includes('192.168.') || host.includes('localhost');
+      if (isLocalHost && ytVideoId) {
+        return { uri: `${host}/api/youtube/stream/${ytVideoId}` };
       }
     }
 
@@ -2461,6 +2479,24 @@ export const PlayerProvider = ({ children }) => {
     }
 
     if (typeof streamUrl === 'string' && streamUrl) {
+      // Intercept any legacy or cached Render cloud YouTube stream URLs and resolve direct
+      if (streamUrl.includes('onrender.com/api/youtube/stream') && ytVideoId) {
+        try {
+          const fresh = await resolveYouTubeDirectFromPhone(ytVideoId);
+          if (fresh?.directStreamUrl) {
+            return {
+              uri: fresh.directStreamUrl,
+              headers: {
+                'Range': 'bytes=0-',
+                'User-Agent': 'com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)',
+                'Origin': 'https://www.youtube.com',
+                'Referer': 'https://www.youtube.com/',
+              },
+            };
+          }
+        } catch (_) {}
+      }
+
       const cleanUrl = streamUrl.includes('/br_')
         ? streamUrl.replace(/\/br_[0-9]+k,?[^/]*\//, '/')
         : streamUrl;
@@ -2552,6 +2588,9 @@ export const PlayerProvider = ({ children }) => {
     try {
       statusSubRef.current = player.addListener('playbackStatusUpdate', (status) => {
         if (!status) return;
+        if (status.error) {
+          console.log('Player playbackStatusUpdate error:', status.error);
+        }
         let pos = null;
         let dur = null;
         if (typeof status.currentTime === 'number') {
