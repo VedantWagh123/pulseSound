@@ -97,11 +97,6 @@ export const getCandidateHosts = () => {
     list.push(customServerHost);
   }
 
-  // In production standalone APK builds, prioritize the 24/7 Cloud Render backend immediately!
-  if (!isDev) {
-    list.push('https://pulsesound.onrender.com');
-  }
-
   // 1. Current Machine IP on local Wi-Fi (for phone & local dev)
   list.push('http://10.13.120.4:4000');
   list.push('http://10.63.239.4:4000');
@@ -123,10 +118,8 @@ export const getCandidateHosts = () => {
     list.push(`http://${expoHost}:4000`);
   }
 
-  // 5. Cloud Production Server (in development mode, tried after local Wi-Fi)
-  if (isDev) {
-    list.push('https://pulsesound.onrender.com');
-  }
+  // 5. Cloud Production Server (fallback when outside local Wi-Fi)
+  list.push('https://pulsesound.onrender.com');
 
   // Emulator loopback ONLY if running in an Android Studio emulator during active dev
   if (isDev && Platform.OS === 'android') {
@@ -144,8 +137,7 @@ export const getCandidateHosts = () => {
 // Auto-detect live backend server on local Wi-Fi network
 export const autoDetectLocalServer = async () => {
   await discoverDynamicSubnetHosts().catch(() => {});
-  const isDev = typeof __DEV__ !== 'undefined' ? Boolean(__DEV__) : false;
-  const candidates = isDev ? [
+  const candidates = [
     'http://10.13.120.4:4000',
     'http://10.63.239.4:4000',
     'http://10.92.55.4:4000',
@@ -153,11 +145,6 @@ export const autoDetectLocalServer = async () => {
     'http://192.168.1.4:4000',
     'http://192.168.0.4:4000',
     'https://pulsesound.onrender.com',
-  ] : [
-    'https://pulsesound.onrender.com',
-    'http://10.13.120.4:4000',
-    'http://10.63.239.4:4000',
-    ...(dynamicSubnetHosts || []),
   ];
   const expoHost = getHostFromExpo();
   if (expoHost && !candidates.includes(`http://${expoHost}:4000`)) {
@@ -171,8 +158,9 @@ export const autoDetectLocalServer = async () => {
 
   for (const host of uniqueCandidates) {
     try {
+      const isLocal = host.includes('10.') || host.includes('192.168.') || host.includes('localhost');
       const ctrl = new AbortController();
-      const t = setTimeout(() => ctrl.abort(), 1200);
+      const t = setTimeout(() => ctrl.abort(), isLocal ? 1200 : 4000);
       const res = await fetch(`${host}/api/song/list`, { signal: ctrl.signal });
       clearTimeout(t);
       if (res.ok) {
@@ -183,6 +171,11 @@ export const autoDetectLocalServer = async () => {
   }
   return { success: false };
 };
+
+// Auto-scan local Wi-Fi on initial app launch to pair with laptop backend automatically
+try {
+  autoDetectLocalServer().catch(() => {});
+} catch (_) {}
 
 let cachedWorkingHost = null;
 
@@ -294,9 +287,8 @@ export const fetchYouTubeOEmbed = async (urlOrId) => {
 
 // Resilient backend streaming proxy URL for YouTube tracks (bypasses Google's 403 IP locks)
 export const getYouTubeProxyStreamUrl = (videoId) => {
-  const isDev = typeof __DEV__ !== 'undefined' ? Boolean(__DEV__) : false;
-  const defaultHost = isDev ? 'http://10.13.120.4:4000' : 'https://pulsesound.onrender.com';
-  const host = cachedWorkingHost || defaultHost;
+  const isLocal = cachedWorkingHost && (cachedWorkingHost.includes('10.') || cachedWorkingHost.includes('192.168.') || cachedWorkingHost.includes('localhost'));
+  const host = isLocal ? cachedWorkingHost : 'http://10.13.120.4:4000';
   return `${host}/api/youtube/stream/${videoId}`;
 };
 
@@ -787,10 +779,11 @@ export const resolveYouTubeDirectFromPhone = async (urlOrVideoId) => {
         file: bestFormat.url,
         directStreamUrl: bestFormat.url,
         streamHeaders: {
-          'Range': 'bytes=0-',
           'User-Agent': client.userAgent,
         },
-        proxyStreamUrl: bestFormat.url,
+        proxyStreamUrl: cachedWorkingHost && (cachedWorkingHost.includes('10.') || cachedWorkingHost.includes('192.168.'))
+          ? `${cachedWorkingHost}/api/youtube/stream/${videoId}`
+          : bestFormat.url,
         streamUrl96k: bestFormat.url,
         streamUrl128k: bestFormat.url,
         originalFile: bestFormat.url,
@@ -811,46 +804,29 @@ export const resolveYouTubeDirectFromPhone = async (urlOrVideoId) => {
 
 // Resilient API request to resolve a YouTube link into a Playable Song in 1-2s
 export const resolveYouTubeTrack = async (url) => {
-  // 1. FAST PRIMARY: Direct resolution right from phone's residential network (Jio/Airtel/Wi-Fi)
-  // Takes ~300-500ms, completely independent of laptop, same Wi-Fi, or Render cloud!
-  try {
-    const directSong = await resolveYouTubeDirectFromPhone(url);
-    if (directSong && directSong.file) {
-      return {
-        success: true,
-        song: directSong,
-        message: `Ready to play: ${directSong.name}`,
-      };
-    }
-  } catch (_) {}
-
-  // 2. FALLBACK: Check local Wi-Fi backend server if running on same LAN network
-  if (!dynamicSubnetHosts || dynamicSubnetHosts.length === 0) {
-    try {
-      await Promise.race([
-        discoverDynamicSubnetHosts(),
-        new Promise((r) => setTimeout(r, 400)),
-      ]);
-    } catch (_) {}
-  }
-
   const isLocalHost = (h) =>
-    h.includes('10.') ||
-    h.includes('192.168.') ||
-    h.includes('172.') ||
-    h.includes('10.0.2.2') ||
-    h.includes('localhost');
+    typeof h === 'string' && (
+      h.includes('10.') ||
+      h.includes('192.168.') ||
+      h.includes('172.') ||
+      h.includes('10.0.2.2') ||
+      h.includes('localhost')
+    );
 
-  const hosts = cachedWorkingHost ? [cachedWorkingHost, ...getCandidateHosts()] : getCandidateHosts();
-  // Strictly filter to local LAN hosts (Never query cloud Render datacenter for YouTube stream to avoid 500 bot blocks)
-  const localHosts = Array.from(new Set(hosts)).filter(isLocalHost);
+  // 1. FAST PRIMARY ON WI-FI: Check local laptop backend (instant RAM chunk cache & zero-block streaming)
+  const localCandidates = Array.from(new Set([
+    cachedWorkingHost,
+    customServerHost,
+    'http://10.13.120.4:4000',
+    'http://10.63.239.4:4000',
+    'http://10.92.55.4:4000',
+    ...(dynamicSubnetHosts || []),
+  ].filter(isLocalHost)));
 
-  let lastError = 'Could not extract direct audio stream from this link. Please check the URL.';
-
-  for (const host of localHosts) {
+  for (const host of localCandidates) {
     try {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 4000);
+      const timer = setTimeout(() => controller.abort(), 2500);
 
       const res = await fetch(`${host}/api/youtube/resolve`, {
         method: 'POST',
@@ -875,18 +851,19 @@ export const resolveYouTubeTrack = async (url) => {
     } catch (_) {}
   }
 
-  // 3. FINAL RESCUE: Try direct phone resolution once more
+  // 2. RESILIENT MOBILE FALLBACK: Direct phone resolution (when away from laptop or on mobile data)
+  // Takes ~300-500ms, completely independent of laptop, same Wi-Fi, or Render cloud!
   try {
-    const rescue = await resolveYouTubeDirectFromPhone(url);
-    if (rescue && rescue.file) {
+    const directSong = await resolveYouTubeDirectFromPhone(url);
+    if (directSong && directSong.file) {
       return {
         success: true,
-        song: rescue,
-        message: `Ready to play: ${rescue.name}`,
+        song: directSong,
+        message: `Ready to play: ${directSong.name}`,
       };
     }
   } catch (_) {}
 
-  return { success: false, message: lastError };
+  return { success: false, message: 'Could not extract direct audio stream from this link. Please check the URL.' };
 };
 

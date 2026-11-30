@@ -1716,7 +1716,7 @@ export const PlayerProvider = ({ children }) => {
           updateInterval: 500,
           keepAudioSessionActive: true,
           downloadFirst: false,
-          crossOrigin: 'anonymous',
+          crossOrigin: Platform.OS === 'web' ? 'anonymous' : undefined,
         });
       }
 
@@ -2429,22 +2429,22 @@ export const PlayerProvider = ({ children }) => {
       (typeof streamUrl === 'string' && (streamUrl.includes('googlevideo.com') || streamUrl.includes('youtube.com') || streamUrl.includes('/api/youtube/stream')))
     );
 
+    // 1. If connected to local LAN backend (e.g. 10.13.120.4 on Wi-Fi),
+    // proxy streaming is instant, pre-buffered in RAM, and never blocks!
+    const host = cachedWorkingHost || '';
+    const isLocalHost = host.includes('10.') || host.includes('192.168.') || host.includes('localhost') || host.includes('172.');
+
+    if (isYt && ytVideoId && isLocalHost) {
+      return { uri: `${host}/api/youtube/stream/${ytVideoId}` };
+    }
+
     // 2. Direct Mobile YouTube Stream (Phone resolved directly from YouTube):
-    // Direct googlevideo.com links with Range: bytes=0- header bypass Google 403 and stream immediately
     const directUrl = track?.directStreamUrl ||
       (typeof streamUrl === 'string' && streamUrl.includes('googlevideo.com') ? streamUrl : null) ||
       (typeof track?.file === 'string' && track.file.includes('googlevideo.com') ? track.file : null);
 
     if (directUrl) {
-      return {
-        uri: directUrl,
-        headers: {
-          'Range': 'bytes=0-',
-          'User-Agent': 'com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)',
-          'Origin': 'https://www.youtube.com',
-          'Referer': 'https://www.youtube.com/',
-        },
-      };
+      return { uri: directUrl };
     }
 
     // 3. YouTube Streams with only Video ID (e.g. from saved playlist/queue):
@@ -2454,21 +2454,11 @@ export const PlayerProvider = ({ children }) => {
         const fresh = await resolveYouTubeDirectFromPhone(ytVideoId);
         const resolvedDirect = fresh?.directStreamUrl || fresh?.file;
         if (resolvedDirect && resolvedDirect.includes('googlevideo.com')) {
-          return {
-            uri: resolvedDirect,
-            headers: {
-              'Range': 'bytes=0-',
-              'User-Agent': 'com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)',
-              'Origin': 'https://www.youtube.com',
-              'Referer': 'https://www.youtube.com/',
-            },
-          };
+          return { uri: resolvedDirect };
         }
       } catch (_) { }
 
-      // Fallback: ONLY use local LAN proxy if running on same Wi-Fi (Never route to cloud Render)
-      const host = cachedWorkingHost || '';
-      const isLocalHost = host.includes('10.') || host.includes('192.168.') || host.includes('localhost');
+      // Fallback: use local LAN proxy if running on same Wi-Fi
       if (isLocalHost && ytVideoId) {
         return { uri: `${host}/api/youtube/stream/${ytVideoId}` };
       }
@@ -2479,20 +2469,15 @@ export const PlayerProvider = ({ children }) => {
     }
 
     if (typeof streamUrl === 'string' && streamUrl) {
-      // Intercept any legacy or cached Render cloud YouTube stream URLs and resolve direct
+      // Intercept any legacy or cached Render cloud YouTube stream URLs
       if (streamUrl.includes('onrender.com/api/youtube/stream') && ytVideoId) {
+        if (isLocalHost) {
+          return { uri: `${host}/api/youtube/stream/${ytVideoId}` };
+        }
         try {
           const fresh = await resolveYouTubeDirectFromPhone(ytVideoId);
           if (fresh?.directStreamUrl) {
-            return {
-              uri: fresh.directStreamUrl,
-              headers: {
-                'Range': 'bytes=0-',
-                'User-Agent': 'com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)',
-                'Origin': 'https://www.youtube.com',
-                'Referer': 'https://www.youtube.com/',
-              },
-            };
+            return { uri: fresh.directStreamUrl };
           }
         } catch (_) {}
       }
@@ -2739,7 +2724,7 @@ export const PlayerProvider = ({ children }) => {
             updateInterval: 500,
             keepAudioSessionActive: true,
             downloadFirst: false,
-            crossOrigin: 'anonymous',
+            crossOrigin: Platform.OS === 'web' ? 'anonymous' : undefined,
           });
           nativePlayerRef.current = player;
           setupPlayerListeners(player);
