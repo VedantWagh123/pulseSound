@@ -7,7 +7,6 @@ import playlistModel from '../models/playlistModel.js';
 import { uploadVideoFast } from './songController.js';
 import { fileURLToPath } from 'url';
 import path from 'path';
-import ytDlp from 'yt-dlp-exec';
 
 // Runtime Self-Patch: Guarantees @distube/ytdl-core player solver never crashes with addOnDisposeCallback or deadline timeouts on cloud/Render
 try {
@@ -116,91 +115,147 @@ export const prefetchInitialChunk = async (videoId, streamUrl) => {
     }
 };
 
-// yt-dlp based resolver — works on Render cloud (bypasses all YouTube IP blocks)
-// Returns a ytdl-core compatible info object so rest of the code stays unchanged
-const resolveWithYtDlp = async (videoId) => {
-    const url = `https://www.youtube.com/watch?v=${videoId}`;
-    const data = await ytDlp(url, {
-        dumpSingleJson: true,
-        noWarnings: true,
-        noCheckCertificates: true,
-        youtubeSkipDashManifest: true,
-        format: 'bestaudio[ext=m4a]/bestaudio/best',
-    });
+// ─── InnerTube Direct API Resolver ───────────────────────────────────────────
+// Pure fetch() — zero binary dependency. Works on Render/cloud datacenter IPs.
+// Uses ANDROID_VR + IOS client types which YouTube allows without bot checks.
+// These clients return direct googlevideo.com URLs with no cipher needed.
+const INNERTUBE_CLIENTS = [
+    {
+        name: 'ANDROID_VR',
+        userAgent: 'com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip',
+        context: {
+            client: {
+                clientName: 'ANDROID_VR',
+                clientVersion: '1.60.19',
+                deviceMake: 'Oculus',
+                deviceModel: 'Quest 3',
+                osName: 'Android',
+                osVersion: '12L',
+                androidSdkVersion: 32,
+                hl: 'en',
+                gl: 'US',
+            },
+        },
+    },
+    {
+        name: 'IOS',
+        userAgent: 'com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)',
+        context: {
+            client: {
+                clientName: 'IOS',
+                clientVersion: '20.10.4',
+                deviceMake: 'Apple',
+                deviceModel: 'iPhone16,2',
+                osName: 'iPhone',
+                osVersion: '18.3.2.22D82',
+                hl: 'en',
+                gl: 'US',
+            },
+        },
+    },
+];
 
-    // Build a ytdl-core compatible info object
-    const formats = [];
+const resolveWithInnerTube = async (videoId) => {
+    for (const client of INNERTUBE_CLIENTS) {
+        try {
+            const ctrl = new AbortController();
+            const timer = setTimeout(() => ctrl.abort(), 10000);
+            const res = await fetch(
+                'https://www.youtube.com/youtubei/v1/player?prettyPrint=false',
+                {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'User-Agent': client.userAgent,
+                    },
+                    body: JSON.stringify({
+                        context: client.context,
+                        videoId,
+                        contentCheckOk: true,
+                        racyCheckOk: true,
+                    }),
+                    signal: ctrl.signal,
+                }
+            );
+            clearTimeout(timer);
 
-    // Primary selected format
-    if (data.url) {
-        formats.push({
-            url: data.url,
-            itag: data.format_id ? parseInt(data.format_id) || 140 : 140,
-            mimeType: data.ext === 'm4a' ? 'audio/mp4; codecs="mp4a.40.2"' : 'audio/webm; codecs="opus"',
-            hasAudio: true,
-            hasVideo: false,
-            container: data.ext === 'm4a' ? 'mp4' : 'webm',
-            audioBitrate: data.abr || data.tbr || 128,
-            contentLength: String(data.filesize || data.filesize_approx || 0),
-        });
-    }
+            if (!res.ok) {
+                console.warn(`[InnerTube] ${client.name} HTTP ${res.status} for ${videoId}`);
+                continue;
+            }
 
-    // Also add all audio-only formats
-    if (data.formats) {
-        for (const f of data.formats) {
-            if (f.acodec && f.acodec !== 'none' && f.vcodec === 'none' && f.url) {
-                formats.push({
+            const data = await res.json();
+            const status = data.playabilityStatus?.status;
+
+            if (status !== 'OK') {
+                console.warn(`[InnerTube] ${client.name} playability ${status}: ${data.playabilityStatus?.reason}`);
+                continue;
+            }
+
+            const allFormats = [
+                ...(data.streamingData?.adaptiveFormats || []),
+                ...(data.streamingData?.formats || []),
+            ];
+
+            // Filter audio-only formats with direct URLs (these clients give direct URLs, no cipher)
+            const audioFormats = allFormats
+                .filter(f => f.url && String(f.mimeType).includes('audio/') && !String(f.mimeType).includes('video/'))
+                .sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0));
+
+            if (audioFormats.length === 0) {
+                console.warn(`[InnerTube] ${client.name}: no direct audio URLs for ${videoId}`);
+                continue;
+            }
+
+            const thumbnailUrl = `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
+            const details = data.videoDetails || {};
+
+            console.log(`[InnerTube] ✅ ${client.name} resolved ${videoId}: ${audioFormats.length} audio formats`);
+
+            return {
+                videoDetails: {
+                    title: details.title || 'YouTube Track',
+                    author: { name: details.author || 'YouTube Artist' },
+                    thumbnails: [{ url: thumbnailUrl }],
+                    lengthSeconds: String(details.lengthSeconds || 180),
+                    videoId,
+                    category: '',
+                    categoryId: '',
+                    description: '',
+                },
+                formats: audioFormats.map(f => ({
                     url: f.url,
-                    itag: parseInt(f.format_id) || 0,
-                    mimeType: f.ext === 'm4a' ? 'audio/mp4; codecs="mp4a.40.2"' : 'audio/webm; codecs="opus"',
+                    itag: f.itag || 140,
+                    mimeType: f.mimeType || 'audio/mp4',
                     hasAudio: true,
                     hasVideo: false,
-                    container: f.ext === 'm4a' ? 'mp4' : 'webm',
-                    audioBitrate: f.abr || f.tbr || 128,
-                    contentLength: String(f.filesize || f.filesize_approx || 0),
-                });
-            }
+                    container: (f.mimeType || '').includes('mp4') ? 'mp4' : 'webm',
+                    audioBitrate: Math.round((f.bitrate || 128000) / 1000),
+                    contentLength: String(f.contentLength || 0),
+                })),
+            };
+        } catch (err) {
+            console.warn(`[InnerTube] ${client.name} error for ${videoId}:`, err.message);
         }
     }
-
-    if (formats.length === 0) {
-        throw new Error('yt-dlp: No playable audio formats found');
-    }
-
-    const thumbnailUrl = data.thumbnail ||
-        (data.thumbnails && data.thumbnails[data.thumbnails.length - 1]?.url) ||
-        `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
-
-    return {
-        videoDetails: {
-            title: data.title || 'YouTube Track',
-            author: { name: data.uploader || data.channel || 'YouTube Artist' },
-            thumbnails: [{ url: thumbnailUrl }],
-            lengthSeconds: String(data.duration || 180),
-            videoId,
-            category: data.categories?.[0] || '',
-            categoryId: '',
-            description: (data.description || '').slice(0, 180),
-        },
-        formats,
-    };
+    throw new Error('InnerTube: all clients failed or no direct audio URL found');
 };
 
 // Helper to fetch YouTube video info safely and quickly across cloud environments & local PC
-// PRIMARY: yt-dlp (works on Render cloud) → FALLBACK: @distube/ytdl-core (local dev)
+// PRIMARY: InnerTube Direct API (works on Render cloud, zero binary dependencies) → FALLBACK: @distube/ytdl-core (local dev)
 export const fetchYouTubeInfo = async (videoId) => {
     const cookie = process.env.YOUTUBE_COOKIE || undefined;
 
-    // 1. PRIMARY: yt-dlp — works on ALL environments including Render cloud datacenter IPs
+    // 1. PRIMARY: InnerTube Direct API — pure HTTP fetch, works on Render datacenter IPs & residential IPs
     try {
-        console.log(`[YouTube Resolver] yt-dlp primary for ${videoId}`);
-        const info = await resolveWithYtDlp(videoId);
+        console.log(`[YouTube Resolver] InnerTube primary for ${videoId}`);
+        const info = await resolveWithInnerTube(videoId);
         if (info && Array.isArray(info.formats) && info.formats.length > 0) {
-            console.log(`[YouTube Resolver] yt-dlp success: ${info.formats.length} formats found`);
+            console.log(`[YouTube Resolver] InnerTube success: ${info.formats.length} formats found`);
             return info;
         }
-    } catch (ytDlpErr) {
-        console.warn(`[YouTube Resolver] yt-dlp failed for ${videoId}:`, ytDlpErr.message);
+    } catch (innerErr) {
+        console.warn(`[YouTube Resolver] InnerTube failed for ${videoId}:`, innerErr.message);
     }
 
     // 2. FALLBACK: @distube/ytdl-core with WebEmbedded & Tv clients (works on residential IPs)
@@ -636,10 +691,10 @@ export const proxyStream = async (req, res) => {
             return bodyStream.pipe(res);
         }
 
-        // SECONDARY ULTIMATE FALLBACK: If direct CDN link blocked, try yt-dlp again for fresh URL
-        console.log(`[ProxyStream] CDN stream unavailable for ${videoId}, trying yt-dlp fresh resolve...`);
+        // SECONDARY ULTIMATE FALLBACK: If direct CDN link blocked, try InnerTube again for fresh URL
+        console.log(`[ProxyStream] CDN stream unavailable for ${videoId}, trying InnerTube fresh resolve...`);
         try {
-            const freshInfo = await resolveWithYtDlp(videoId);
+            const freshInfo = await resolveWithInnerTube(videoId);
             const freshFmt = freshInfo?.formats?.[0];
             if (freshFmt?.url) {
                 streamCache.set(videoId, { url: freshFmt.url, details: {}, timestamp: Date.now() });
@@ -656,8 +711,8 @@ export const proxyStream = async (req, res) => {
                     return freshBody.pipe(res);
                 }
             }
-        } catch (ytDlpErr) {
-            console.error(`[ProxyStream] yt-dlp fallback failed for ${videoId}:`, ytDlpErr.message);
+        } catch (innerErr) {
+            console.error(`[ProxyStream] InnerTube fallback failed for ${videoId}:`, innerErr.message);
         }
 
         // LAST RESORT: Stream through ytdl.download (only works on residential IPs)
