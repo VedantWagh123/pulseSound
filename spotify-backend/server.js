@@ -195,7 +195,7 @@ app.get("/", (req, res) => {
         status: "Online",
         service: "Pulse Sound Music API",
         version: "1.0.1",
-        build: "2c9379e-tv-client",
+        build: "fcceb42-ytdlp",
         mongoConnected: mongoose.connection.readyState === 1,
         endpoints: {
             songs: "/api/song/list",
