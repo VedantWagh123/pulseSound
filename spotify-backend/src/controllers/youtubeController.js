@@ -223,16 +223,22 @@ const resolveWithInnerTube = async (videoId) => {
                     categoryId: '',
                     description: '',
                 },
-                formats: audioFormats.map(f => ({
-                    url: f.url,
-                    itag: f.itag || 140,
-                    mimeType: f.mimeType || 'audio/mp4',
-                    hasAudio: true,
-                    hasVideo: false,
-                    container: (f.mimeType || '').includes('mp4') ? 'mp4' : 'webm',
-                    audioBitrate: Math.round((f.bitrate || 128000) / 1000),
-                    contentLength: String(f.contentLength || 0),
-                })),
+                formats: audioFormats.map(f => {
+                    const mime = f.mimeType || 'audio/mp4';
+                    const codecsMatch = mime.match(/codecs="([^"]+)"/);
+                    const codecs = codecsMatch ? codecsMatch[1] : (mime.includes('mp4') ? 'mp4a.40.2' : 'opus');
+                    return {
+                        url: f.url,
+                        itag: f.itag || 140,
+                        mimeType: mime,
+                        codecs,
+                        hasAudio: true,
+                        hasVideo: false,
+                        container: mime.includes('mp4') ? 'mp4' : 'webm',
+                        audioBitrate: Math.round((f.bitrate || 128000) / 1000),
+                        contentLength: String(f.contentLength || 0),
+                    };
+                }),
             };
         } catch (err) {
             console.warn(`[InnerTube] ${client.name} error for ${videoId}:`, err.message);
@@ -344,22 +350,30 @@ export const resolveYouTube = async (req, res) => {
                     // In AAC/M4A, headers are placed at the front, Android hardware decoders activate instantly,
                     // and seeking across 1-10 hours is instantaneous with tiny buffering footprint.
                     let format = null;
-                    if (isLongPodcastOrMovie) {
-                        format = chooseFormat(info.formats, {
-                            filter: (f) => f.container === 'mp4' && f.hasAudio && !f.hasVideo,
-                            quality: 'highestaudio',
-                        }) || chooseFormat(info.formats, {
-                            filter: (f) => f.hasAudio && !f.hasVideo,
-                            quality: 'highestaudio',
-                        });
-                    } else {
-                        format = chooseFormat(info.formats, {
-                            filter: (f) => f.hasAudio && !f.hasVideo,
-                            quality: 'highestaudio',
-                        }) || chooseFormat(info.formats, {
-                            filter: (f) => f.hasAudio,
-                            quality: 'highestaudio',
-                        });
+                    try {
+                        if (isLongPodcastOrMovie) {
+                            format = chooseFormat(info.formats, {
+                                filter: (f) => f.container === 'mp4' && f.hasAudio && !f.hasVideo,
+                                quality: 'highestaudio',
+                            }) || chooseFormat(info.formats, {
+                                filter: (f) => f.hasAudio && !f.hasVideo,
+                                quality: 'highestaudio',
+                            });
+                        } else {
+                            format = chooseFormat(info.formats, {
+                                filter: (f) => f.hasAudio && !f.hasVideo,
+                                quality: 'highestaudio',
+                            }) || chooseFormat(info.formats, {
+                                filter: (f) => f.hasAudio,
+                                quality: 'highestaudio',
+                            });
+                        }
+                    } catch (_) {
+                        format = null;
+                    }
+
+                    if (!format || !format.url) {
+                        format = info.formats?.find(f => f.hasAudio && f.url) || info.formats?.[0];
                     }
 
                     if (!format || !format.url) {
@@ -621,22 +635,30 @@ export const proxyStream = async (req, res) => {
 
             // Prioritize M4A/AAC for long podcasts/videos (instant hardware decoding on Android)
             let format = null;
-            if (isLong) {
-                format = chooseFormat(info.formats, {
-                    filter: (f) => f.container === 'mp4' && f.hasAudio && !f.hasVideo,
-                    quality: 'highestaudio',
-                }) || chooseFormat(info.formats, {
-                    filter: (f) => f.hasAudio && !f.hasVideo,
-                    quality: 'highestaudio',
-                });
-            } else {
-                format = chooseFormat(info.formats, {
-                    filter: (f) => f.hasAudio && !f.hasVideo,
-                    quality: 'highestaudio',
-                }) || chooseFormat(info.formats, {
-                    filter: (f) => f.hasAudio,
-                    quality: 'highestaudio',
-                });
+            try {
+                if (isLong) {
+                    format = chooseFormat(info.formats, {
+                        filter: (f) => f.container === 'mp4' && f.hasAudio && !f.hasVideo,
+                        quality: 'highestaudio',
+                    }) || chooseFormat(info.formats, {
+                        filter: (f) => f.hasAudio && !f.hasVideo,
+                        quality: 'highestaudio',
+                    });
+                } else {
+                    format = chooseFormat(info.formats, {
+                        filter: (f) => f.hasAudio && !f.hasVideo,
+                        quality: 'highestaudio',
+                    }) || chooseFormat(info.formats, {
+                        filter: (f) => f.hasAudio,
+                        quality: 'highestaudio',
+                    });
+                }
+            } catch (_) {
+                format = null;
+            }
+
+            if (!format?.url) {
+                format = info.formats?.find(f => f.hasAudio && f.url) || info.formats?.[0];
             }
 
             if (format?.url) {
@@ -756,13 +778,21 @@ export const downloadYouTube = async (req, res) => {
             title = cached.details?.title || title;
         } else {
             const info = await fetchYouTubeInfo(videoId);
-            const format = chooseFormat(info.formats, {
-                filter: (f) => f.hasAudio && !f.hasVideo,
-                quality: 'highestaudio',
-            }) || chooseFormat(info.formats, {
-                filter: (f) => f.hasAudio,
-                quality: 'highestaudio',
-            });
+            let format = null;
+            try {
+                format = chooseFormat(info.formats, {
+                    filter: (f) => f.hasAudio && !f.hasVideo,
+                    quality: 'highestaudio',
+                }) || chooseFormat(info.formats, {
+                    filter: (f) => f.hasAudio,
+                    quality: 'highestaudio',
+                });
+            } catch (_) {
+                format = null;
+            }
+            if (!format?.url) {
+                format = info.formats?.find(f => f.hasAudio && f.url) || info.formats?.[0];
+            }
             if (format?.url) {
                 streamUrl = format.url;
                 title = info.videoDetails?.title || title;
@@ -856,13 +886,21 @@ export const importYouTubeAdmin = async (req, res) => {
             details = cached.details;
         } else {
             const info = await fetchYouTubeInfo(videoId);
-            const format = chooseFormat(info.formats, {
-                filter: (f) => f.hasAudio && !f.hasVideo,
-                quality: 'highestaudio',
-            }) || chooseFormat(info.formats, {
-                filter: (f) => f.hasAudio,
-                quality: 'highestaudio',
-            });
+            let format = null;
+            try {
+                format = chooseFormat(info.formats, {
+                    filter: (f) => f.hasAudio && !f.hasVideo,
+                    quality: 'highestaudio',
+                }) || chooseFormat(info.formats, {
+                    filter: (f) => f.hasAudio,
+                    quality: 'highestaudio',
+                });
+            } catch (_) {
+                format = null;
+            }
+            if (!format?.url) {
+                format = info.formats?.find(f => f.hasAudio && f.url) || info.formats?.[0];
+            }
 
             if (!format || !format.url) {
                 return res.status(422).json({ success: false, message: "Could not extract playable audio from this YouTube link" });
