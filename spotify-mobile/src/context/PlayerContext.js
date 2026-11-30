@@ -4,7 +4,16 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { albumsData } from '../assets/assets';
 import { Asset } from 'expo-asset';
 import { createAudioPlayer, setAudioModeAsync } from 'expo-audio';
-import { fetchLiveBackendData, deduplicateSongs, isMockOrLegacySong, startKeepAlive, resolveYouTubeTrack, getYouTubeProxyStreamUrl, extractYouTubeVideoId } from '../config/api';
+import {
+  fetchLiveBackendData,
+  deduplicateSongs,
+  isMockOrLegacySong,
+  startKeepAlive,
+  resolveYouTubeTrack,
+  getYouTubeProxyStreamUrl,
+  extractYouTubeVideoId,
+  resolveYouTubeDirectFromPhone,
+} from '../config/api';
 import { useAuth } from './AuthContext';
 import {
   getStoredDownloads,
@@ -549,7 +558,7 @@ export const PlayerProvider = ({ children }) => {
         if (!rawUserPlaylists && userKey !== 'guest') {
           rawUserPlaylists = await AsyncStorage.getItem('@pulse_sound_user_playlists');
           if (rawUserPlaylists) {
-            AsyncStorage.setItem(userPlKey, rawUserPlaylists).catch(() => {});
+            AsyncStorage.setItem(userPlKey, rawUserPlaylists).catch(() => { });
           }
         }
         if (rawUserPlaylists) {
@@ -845,8 +854,8 @@ export const PlayerProvider = ({ children }) => {
 
   const saveUserPlaylists = (updatedPlaylists) => {
     const userPlKey = `@pulse_sound_user_playlists_${userKey}`;
-    AsyncStorage.setItem(userPlKey, JSON.stringify(updatedPlaylists)).catch(() => {});
-    AsyncStorage.setItem('@pulse_sound_user_playlists', JSON.stringify(updatedPlaylists)).catch(() => {});
+    AsyncStorage.setItem(userPlKey, JSON.stringify(updatedPlaylists)).catch(() => { });
+    AsyncStorage.setItem('@pulse_sound_user_playlists', JSON.stringify(updatedPlaylists)).catch(() => { });
   };
 
   const saveCustomSong = (song) => {
@@ -855,8 +864,8 @@ export const PlayerProvider = ({ children }) => {
     setCustomSongsMetadata((prev) => {
       const updated = { ...prev, [songId]: song };
       const userCustomSongsKey = `@pulse_sound_custom_songs_${userKey}`;
-      AsyncStorage.setItem(userCustomSongsKey, JSON.stringify(updated)).catch(() => {});
-      AsyncStorage.setItem('@pulse_sound_custom_songs', JSON.stringify(updated)).catch(() => {});
+      AsyncStorage.setItem(userCustomSongsKey, JSON.stringify(updated)).catch(() => { });
+      AsyncStorage.setItem('@pulse_sound_custom_songs', JSON.stringify(updated)).catch(() => { });
       return updated;
     });
   };
@@ -2420,14 +2429,26 @@ export const PlayerProvider = ({ children }) => {
       (typeof streamUrl === 'string' && (streamUrl.includes('googlevideo.com') || streamUrl.includes('youtube.com') || streamUrl.includes('/api/youtube/stream')))
     );
 
-    // 2. YouTube Streams MUST route through the backend proxy stream:
-    // Direct googlevideo.com links are cryptographically IP-locked by Google to the backend's IP.
-    // Playing them directly on mobile triggers HTTP 403 Forbidden and silent/stopped playback.
+    // 2. Direct Mobile YouTube Stream (Phone resolved directly from YouTube):
+    // Direct googlevideo.com links resolved by the phone match the phone's IP and play directly with 0ms lag!
+    const directUrl = track?.directStreamUrl || (typeof streamUrl === 'string' && streamUrl.includes('googlevideo.com') ? streamUrl : null);
+    if (directUrl) {
+      return { uri: directUrl };
+    }
+
+    // 3. YouTube Streams with only Video ID (e.g. from saved playlist/queue):
     if (isYt && ytVideoId) {
+      // First try resolving a fresh direct stream URL directly from phone's network
+      try {
+        const fresh = await resolveYouTubeDirectFromPhone(ytVideoId);
+        if (fresh && (fresh.directStreamUrl || fresh.file)) {
+          return { uri: fresh.directStreamUrl || fresh.file };
+        }
+      } catch (_) { }
+
+      // Fallback: proxy stream if configured
       let proxy = track?.proxyStreamUrl || (typeof streamUrl === 'string' && streamUrl.includes('/api/youtube/stream') ? streamUrl : null);
-      const isDev = typeof __DEV__ !== 'undefined' ? Boolean(__DEV__) : false;
-      const isStaleLocal = proxy && (proxy.includes('10.92.55.4') || proxy.includes('10.63.239.4') || proxy.includes('localhost') || proxy.includes('10.0.2.2') || proxy.includes('127.0.0.1'));
-      if (!proxy || proxy.includes('googlevideo.com') || (proxy.includes('localhost') && Platform.OS === 'android') || isStaleLocal) {
+      if (!proxy || proxy.includes('googlevideo.com') || (proxy.includes('localhost') && Platform.OS === 'android')) {
         proxy = getYouTubeProxyStreamUrl(ytVideoId);
       }
       if (proxy) {

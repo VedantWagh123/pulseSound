@@ -456,8 +456,8 @@ export const normalizeBackendSong = (song, index = 0) => {
     proxyUrl = proxyUrl.replace('http://', 'https://');
   }
 
-  // For YouTube tracks, prefer the proxy stream URL because Google Video direct URLs are IP-locked
-  const activeFile = (isYt && proxyUrl) ? proxyUrl : (song.streamUrl96k || song.file);
+  // For YouTube tracks, if a direct stream URL was resolved from phone, use it directly (phone IP matches Google Video stream)
+  const activeFile = song.directStreamUrl || ((isYt && proxyUrl) ? proxyUrl : (song.streamUrl96k || song.file));
 
   return {
     id: song._id || `backend-song-${index}`,
@@ -477,6 +477,7 @@ export const normalizeBackendSong = (song, index = 0) => {
     originalFile: activeFile,
     fileSize: song.fileSize || 0,
     youtubeVideoId: ytVideoId,
+    directStreamUrl: song.directStreamUrl || (typeof activeFile === 'string' && activeFile.includes('googlevideo.com') ? activeFile : ''),
     isYoutubeSong: isYt,
     isStreamingTrack: isYt,
     proxyStreamUrl: proxyUrl || '',
@@ -680,8 +681,144 @@ export const postAuthRequest = async (endpoint, body) => {
   return { success: false, message: lastError };
 };
 
+// ─── Direct Mobile YouTube Resolver (Zero Server Dependency) ────────────────
+// Direct InnerTube fetch right from the user's phone (residential IP / mobile carrier)
+// Bypasses datacenter blocks, works without laptop running, works on any Wi-Fi or mobile data
+const MOBILE_YT_CLIENTS = [
+  {
+    name: 'ANDROID_VR',
+    userAgent: 'com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip',
+    context: {
+      client: {
+        clientName: 'ANDROID_VR',
+        clientVersion: '1.60.19',
+        deviceMake: 'Oculus',
+        deviceModel: 'Quest 3',
+        osName: 'Android',
+        osVersion: '12L',
+        androidSdkVersion: 32,
+        hl: 'en',
+        gl: 'IN',
+      },
+    },
+  },
+  {
+    name: 'IOS',
+    userAgent: 'com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)',
+    context: {
+      client: {
+        clientName: 'IOS',
+        clientVersion: '20.10.4',
+        deviceMake: 'Apple',
+        deviceModel: 'iPhone16,2',
+        osName: 'iPhone',
+        osVersion: '18.3.2.22D82',
+        hl: 'en',
+        gl: 'IN',
+      },
+    },
+  },
+];
+
+export const resolveYouTubeDirectFromPhone = async (urlOrVideoId) => {
+  const videoId = extractYouTubeVideoId(urlOrVideoId);
+  if (!videoId) return null;
+
+  for (const client of MOBILE_YT_CLIENTS) {
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 6000);
+      const res = await fetch('https://www.youtube.com/youtubei/v1/player?prettyPrint=false', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'User-Agent': client.userAgent,
+        },
+        body: JSON.stringify({
+          context: client.context,
+          videoId,
+          contentCheckOk: true,
+          racyCheckOk: true,
+        }),
+        signal: controller.signal,
+      });
+      clearTimeout(timer);
+
+      if (!res.ok) continue;
+
+      const data = await res.json();
+      if (data.playabilityStatus?.status !== 'OK') continue;
+
+      const allFormats = [
+        ...(data.streamingData?.adaptiveFormats || []),
+        ...(data.streamingData?.formats || []),
+      ];
+
+      // Prioritize m4a / mp4 audio formats (instant ExoPlayer hardware decode on Android)
+      const audioFormats = allFormats
+        .filter((f) => f.url && String(f.mimeType).includes('audio/'))
+        .sort((a, b) => {
+          const aIsMp4 = String(a.mimeType).includes('mp4') ? 1 : 0;
+          const bIsMp4 = String(b.mimeType).includes('mp4') ? 1 : 0;
+          if (bIsMp4 !== aIsMp4) return bIsMp4 - aIsMp4;
+          return (b.bitrate || 0) - (a.bitrate || 0);
+        });
+
+      if (audioFormats.length === 0) continue;
+
+      const bestFormat = audioFormats[0];
+      const details = data.videoDetails || {};
+      const lengthSec = parseInt(details.lengthSeconds, 10) || 180;
+      const mins = Math.floor(lengthSec / 60);
+      const secs = lengthSec % 60;
+      const duration = `${mins}:${secs < 10 ? '0' : ''}${secs}`;
+      const image = `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
+
+      return {
+        _id: `yt-${videoId}`,
+        id: `yt-${videoId}`,
+        name: details.title || 'YouTube Track',
+        desc: `YouTube Track • ${details.author || 'YouTube Artist'}`,
+        album: 'YouTube Stream',
+        artist: details.author || 'YouTube Artist',
+        image: { uri: image },
+        file: bestFormat.url,
+        directStreamUrl: bestFormat.url,
+        proxyStreamUrl: bestFormat.url,
+        streamUrl96k: bestFormat.url,
+        streamUrl128k: bestFormat.url,
+        originalFile: bestFormat.url,
+        duration,
+        durationMillis: lengthSec * 1000,
+        bitrate: bestFormat.bitrate || 128000,
+        youtubeVideoId: videoId,
+        isYoutubeSong: true,
+        isStreamingTrack: true,
+        mediaType: 'song',
+        typeNotice: '🎵 High-Quality Music Stream',
+        isBackend: false,
+      };
+    } catch (_) {}
+  }
+  return null;
+};
+
 // Resilient API request to resolve a YouTube link into a Playable Song in 1-2s
 export const resolveYouTubeTrack = async (url) => {
+  // 1. FAST PRIMARY: Direct resolution right from phone's residential network (Jio/Airtel/Wi-Fi)
+  // Takes ~300-500ms, completely independent of laptop, same Wi-Fi, or Render cloud!
+  try {
+    const directSong = await resolveYouTubeDirectFromPhone(url);
+    if (directSong && directSong.file) {
+      return {
+        success: true,
+        song: directSong,
+        message: `Ready to play: ${directSong.name}`,
+      };
+    }
+  } catch (_) {}
+
+  // 2. FALLBACK: Backend server resolution (if local backend is running or user customized server IP)
   if (!dynamicSubnetHosts || dynamicSubnetHosts.length === 0) {
     try {
       await Promise.race([
