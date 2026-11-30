@@ -194,8 +194,8 @@ app.get("/", (req, res) => {
     res.json({
         status: "Online",
         service: "Pulse Sound Music API",
-        version: "1.0.3",
-        build: "innertube-v3-stable",
+        version: "1.0.4",
+        build: "innertube-diag-v4",
         mongoConnected: mongoose.connection.readyState === 1,
         endpoints: {
             songs: "/api/song/list",

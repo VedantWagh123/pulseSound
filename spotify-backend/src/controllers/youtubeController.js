@@ -516,6 +516,52 @@ export const resolveYouTube = async (req, res) => {
     }
 };
 
+// Simple test endpoint to see what Render gets directly from YouTube InnerTube
+export const testInnerTubeOnRender = async (req, res) => {
+    try {
+        const videoId = req.query.v || 'dQw4w9WgXcQ';
+        const results = {};
+
+        for (const client of INNERTUBE_CLIENTS) {
+            const t0 = Date.now();
+            try {
+                const ctrl = new AbortController();
+                const timer = setTimeout(() => ctrl.abort(), 6000);
+                const response = await fetch('https://www.youtube.com/youtubei/v1/player?prettyPrint=false', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'User-Agent': client.userAgent,
+                    },
+                    body: JSON.stringify({
+                        context: client.context,
+                        videoId,
+                        contentCheckOk: true,
+                        racyCheckOk: true,
+                    }),
+                    signal: ctrl.signal,
+                });
+                clearTimeout(timer);
+
+                const data = await response.json();
+                results[client.name] = {
+                    httpStatus: response.status,
+                    timeMs: Date.now() - t0,
+                    playability: data.playabilityStatus,
+                    adaptiveFormatsCount: (data.streamingData?.adaptiveFormats || []).length,
+                    hasAudioWithUrl: (data.streamingData?.adaptiveFormats || []).some(f => f.url && String(f.mimeType).includes('audio/')),
+                };
+            } catch (err) {
+                results[client.name] = { error: err.message, timeMs: Date.now() - t0 };
+            }
+        }
+
+        return res.json({ ok: true, videoId, results });
+    } catch (err) {
+        return res.status(500).json({ ok: false, error: err.message });
+    }
+};
+
 // Diagnostic test endpoint to pinpoint ytdl solver state on Render / Cloud
 export const debugYtdl = async (req, res) => {
     try {
