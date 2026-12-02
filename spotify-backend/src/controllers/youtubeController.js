@@ -197,10 +197,15 @@ const resolveWithInnerTube = async (videoId) => {
                 ...(data.streamingData?.formats || []),
             ];
 
-            // Filter audio-only formats with direct URLs (these clients give direct URLs, no cipher)
+            // Filter audio-only formats with direct URLs and prioritize mp4/m4a (hardware AAC decode on Android)
             const audioFormats = allFormats
                 .filter(f => f.url && String(f.mimeType).includes('audio/') && !String(f.mimeType).includes('video/'))
-                .sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0));
+                .sort((a, b) => {
+                    const aIsMp4 = String(a.mimeType).includes('mp4') ? 1 : 0;
+                    const bIsMp4 = String(b.mimeType).includes('mp4') ? 1 : 0;
+                    if (bIsMp4 !== aIsMp4) return bIsMp4 - aIsMp4;
+                    return (b.bitrate || 0) - (a.bitrate || 0);
+                });
 
             if (audioFormats.length === 0) {
                 console.warn(`[InnerTube] ${client.name}: no direct audio URLs for ${videoId}`);
@@ -351,23 +356,16 @@ export const resolveYouTube = async (req, res) => {
                     // and seeking across 1-10 hours is instantaneous with tiny buffering footprint.
                     let format = null;
                     try {
-                        if (isLongPodcastOrMovie) {
-                            format = chooseFormat(info.formats, {
-                                filter: (f) => f.container === 'mp4' && f.hasAudio && !f.hasVideo,
-                                quality: 'highestaudio',
-                            }) || chooseFormat(info.formats, {
-                                filter: (f) => f.hasAudio && !f.hasVideo,
-                                quality: 'highestaudio',
-                            });
-                        } else {
-                            format = chooseFormat(info.formats, {
-                                filter: (f) => f.hasAudio && !f.hasVideo,
-                                quality: 'highestaudio',
-                            }) || chooseFormat(info.formats, {
-                                filter: (f) => f.hasAudio,
-                                quality: 'highestaudio',
-                            });
-                        }
+                        format = chooseFormat(info.formats, {
+                            filter: (f) => f.container === 'mp4' && f.hasAudio && !f.hasVideo,
+                            quality: 'highestaudio',
+                        }) || chooseFormat(info.formats, {
+                            filter: (f) => f.hasAudio && !f.hasVideo,
+                            quality: 'highestaudio',
+                        }) || chooseFormat(info.formats, {
+                            filter: (f) => f.hasAudio,
+                            quality: 'highestaudio',
+                        });
                     } catch (_) {
                         format = null;
                     }
@@ -648,10 +646,18 @@ export const proxyStream = async (req, res) => {
             }
 
             if (!rangeHeader || rangeHeader === 'bytes=0-') {
-                res.status(206);
-                res.setHeader('Content-Range', `bytes 0-${total - 1}/${total}`);
+                const len = buf.length >= total ? buf.length : total;
+                if (rangeHeader) {
+                    res.status(206);
+                    res.setHeader('Content-Range', `bytes 0-${len - 1}/${len}`);
+                } else {
+                    res.status(200);
+                }
                 res.setHeader('Content-Type', pre.contentType || 'audio/mp4');
-                res.setHeader('Content-Length', total);
+                res.setHeader('Content-Length', len);
+                if (buf.length >= len) {
+                    return res.end(buf);
+                }
                 res.write(buf);
 
                 // Pipe remaining stream from byte offset seamlessly in the background
@@ -682,23 +688,16 @@ export const proxyStream = async (req, res) => {
             // Prioritize M4A/AAC for long podcasts/videos (instant hardware decoding on Android)
             let format = null;
             try {
-                if (isLong) {
-                    format = chooseFormat(info.formats, {
-                        filter: (f) => f.container === 'mp4' && f.hasAudio && !f.hasVideo,
-                        quality: 'highestaudio',
-                    }) || chooseFormat(info.formats, {
-                        filter: (f) => f.hasAudio && !f.hasVideo,
-                        quality: 'highestaudio',
-                    });
-                } else {
-                    format = chooseFormat(info.formats, {
-                        filter: (f) => f.hasAudio && !f.hasVideo,
-                        quality: 'highestaudio',
-                    }) || chooseFormat(info.formats, {
-                        filter: (f) => f.hasAudio,
-                        quality: 'highestaudio',
-                    });
-                }
+                format = chooseFormat(info.formats, {
+                    filter: (f) => f.container === 'mp4' && f.hasAudio && !f.hasVideo,
+                    quality: 'highestaudio',
+                }) || chooseFormat(info.formats, {
+                    filter: (f) => f.hasAudio && !f.hasVideo,
+                    quality: 'highestaudio',
+                }) || chooseFormat(info.formats, {
+                    filter: (f) => f.hasAudio,
+                    quality: 'highestaudio',
+                });
             } catch (_) {
                 format = null;
             }

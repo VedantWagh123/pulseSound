@@ -206,6 +206,8 @@ export const setWorkingHost = (host) => {
   }
 };
 
+export const getWorkingHost = () => cachedWorkingHost || customServerHost || null;
+
 // ─── Render Cold-Start Killer ────────────────────────────────────────────────
 // App launch hote hi Render backend ko ping karo — free tier 15min baad sleep
 // jaata hai, yeh warmup request usse jagate rehta hai silently.
@@ -781,9 +783,7 @@ export const resolveYouTubeDirectFromPhone = async (urlOrVideoId) => {
         streamHeaders: {
           'User-Agent': client.userAgent,
         },
-        proxyStreamUrl: cachedWorkingHost && (cachedWorkingHost.includes('10.') || cachedWorkingHost.includes('192.168.'))
-          ? `${cachedWorkingHost}/api/youtube/stream/${videoId}`
-          : bestFormat.url,
+        proxyStreamUrl: bestFormat.url,
         streamUrl96k: bestFormat.url,
         streamUrl128k: bestFormat.url,
         originalFile: bestFormat.url,
@@ -813,7 +813,8 @@ export const resolveYouTubeTrack = async (url) => {
       h.includes('localhost')
     );
 
-  // 1. FAST PRIMARY ON WI-FI: Check local laptop backend (instant RAM chunk cache & zero-block streaming)
+  // 1. FAST PRIMARY ON WI-FI: Probe local laptop backends in parallel (1.4s cap)
+  // Uses instant RAM chunk cache & zero-block local proxy when laptop & phone share Wi-Fi
   const localCandidates = Array.from(new Set([
     cachedWorkingHost,
     customServerHost,
@@ -823,32 +824,52 @@ export const resolveYouTubeTrack = async (url) => {
     ...(dynamicSubnetHosts || []),
   ].filter(isLocalHost)));
 
-  for (const host of localCandidates) {
+  if (localCandidates.length > 0) {
     try {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 2500);
-
-      const res = await fetch(`${host}/api/youtube/resolve`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Accept: 'application/json',
-        },
-        body: JSON.stringify({ url }),
-        signal: controller.signal,
+      const winner = await new Promise((resolve, reject) => {
+        let settled = false;
+        let pending = localCandidates.length;
+        localCandidates.forEach(async (host) => {
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), 2200);
+          try {
+            const res = await fetch(`${host}/api/youtube/resolve`, {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                Accept: 'application/json',
+              },
+              body: JSON.stringify({ url }),
+              signal: controller.signal,
+            });
+            clearTimeout(timer);
+            const json = await res.json().catch(() => null);
+            if (!settled && json && json.success && json.song) {
+              settled = true;
+              resolve({ host, json });
+              return;
+            }
+          } catch (_) {
+            clearTimeout(timer);
+          }
+          pending -= 1;
+          if (!settled && pending <= 0) {
+            reject(new Error('All local hosts failed'));
+          }
+        });
       });
-      clearTimeout(timer);
 
-      const json = await res.json().catch(() => null);
-      if (json && json.success && json.song) {
-        setWorkingHost(host);
+      if (winner && winner.json?.song) {
+        setWorkingHost(winner.host);
         return {
           success: true,
-          song: normalizeBackendSong(json.song),
-          message: json.message,
+          song: normalizeBackendSong(winner.json.song),
+          message: winner.json.message,
         };
       }
-    } catch (_) {}
+    } catch (_) {
+      // All local hosts unreachable or timed out -> immediately resolve directly from phone
+    }
   }
 
   // 2. RESILIENT MOBILE FALLBACK: Direct phone resolution (when away from laptop or on mobile data)

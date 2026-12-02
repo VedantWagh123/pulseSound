@@ -13,6 +13,7 @@ import {
   getYouTubeProxyStreamUrl,
   extractYouTubeVideoId,
   resolveYouTubeDirectFromPhone,
+  getWorkingHost,
 } from '../config/api';
 import { useAuth } from './AuthContext';
 import {
@@ -1242,6 +1243,7 @@ export const PlayerProvider = ({ children }) => {
   const nativePlayerRef = useRef(null);
   const isInitiatingPlayRef = useRef(false);
   const statusSubRef = useRef(null);
+  const fallbackRetryTrackIdRef = useRef(null);
   const timerRef = useRef(null);
   const isRepeatRef = useRef(isRepeat);
   isRepeatRef.current = isRepeat;
@@ -1716,7 +1718,7 @@ export const PlayerProvider = ({ children }) => {
           updateInterval: 500,
           keepAudioSessionActive: true,
           downloadFirst: false,
-          crossOrigin: Platform.OS === 'web' ? 'anonymous' : undefined,
+          ...(Platform.OS === 'web' ? { crossOrigin: 'anonymous' } : {}),
         });
       }
 
@@ -2429,20 +2431,21 @@ export const PlayerProvider = ({ children }) => {
       (typeof streamUrl === 'string' && (streamUrl.includes('googlevideo.com') || streamUrl.includes('youtube.com') || streamUrl.includes('/api/youtube/stream')))
     );
 
-    // 1. If connected to local LAN backend (e.g. 10.13.120.4 on Wi-Fi),
+    // 1. If track is configured for local LAN backend proxy (e.g. 10.13.120.4 on Wi-Fi),
     // proxy streaming is instant, pre-buffered in RAM, and never blocks!
-    const host = cachedWorkingHost || '';
+    const host = getWorkingHost() || '';
     const isLocalHost = host.includes('10.') || host.includes('192.168.') || host.includes('localhost') || host.includes('172.');
-
-    if (isYt && ytVideoId && isLocalHost) {
-      return { uri: `${host}/api/youtube/stream/${ytVideoId}` };
-    }
-
-    // 2. Direct Mobile YouTube Stream (Phone resolved directly from YouTube):
+    const hasLocalProxyFile = typeof streamUrl === 'string' && streamUrl.includes('/api/youtube/stream');
     const directUrl = track?.directStreamUrl ||
       (typeof streamUrl === 'string' && streamUrl.includes('googlevideo.com') ? streamUrl : null) ||
       (typeof track?.file === 'string' && track.file.includes('googlevideo.com') ? track.file : null);
 
+    // Prefer local proxy when the track came from local backend OR when no direct URL exists yet
+    if (isYt && ytVideoId && isLocalHost && (hasLocalProxyFile || !directUrl)) {
+      return { uri: `${host}/api/youtube/stream/${ytVideoId}` };
+    }
+
+    // 2. Direct Mobile YouTube Stream (Phone resolved directly from YouTube):
     if (directUrl) {
       return { uri: directUrl };
     }
@@ -2575,6 +2578,28 @@ export const PlayerProvider = ({ children }) => {
         if (!status) return;
         if (status.error) {
           console.log('Player playbackStatusUpdate error:', status.error);
+          const active = currentTrackRef.current;
+          const activeId = active ? String(active._id || active.id || '') : '';
+          const ytId = active?.youtubeVideoId || (activeId.startsWith('yt-') ? activeId.replace('yt-', '') : '');
+          if (ytId && fallbackRetryTrackIdRef.current !== activeId) {
+            fallbackRetryTrackIdRef.current = activeId;
+            resolveYouTubeDirectFromPhone(ytId)
+              .then((fresh) => {
+                if (fresh?.directStreamUrl && currentTrackRef.current && String(currentTrackRef.current._id || currentTrackRef.current.id) === activeId) {
+                  tryNativePlay({ ...active, file: fresh.directStreamUrl, directStreamUrl: fresh.directStreamUrl, proxyStreamUrl: fresh.directStreamUrl }, playbackPositionRef.current || 0);
+                } else {
+                  setIsPlaying(false);
+                  isPlayingRef.current = false;
+                }
+              })
+              .catch(() => {
+                setIsPlaying(false);
+                isPlayingRef.current = false;
+              });
+          } else {
+            setIsPlaying(false);
+            isPlayingRef.current = false;
+          }
         }
         let pos = null;
         let dur = null;
@@ -2724,7 +2749,7 @@ export const PlayerProvider = ({ children }) => {
             updateInterval: 500,
             keepAudioSessionActive: true,
             downloadFirst: false,
-            crossOrigin: Platform.OS === 'web' ? 'anonymous' : undefined,
+            ...(Platform.OS === 'web' ? { crossOrigin: 'anonymous' } : {}),
           });
           nativePlayerRef.current = player;
           setupPlayerListeners(player);
@@ -3035,6 +3060,7 @@ export const PlayerProvider = ({ children }) => {
     setTrebleEnergy(0.08);
     hasCrossfadedRef.current = false;
     isTransitioningRef.current = false;
+    fallbackRetryTrackIdRef.current = null;
 
     // Start playback immediately at requested seek point without waiting for full download
     tryNativePlay(track, initialSeek, options);
